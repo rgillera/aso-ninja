@@ -46,7 +46,7 @@ export default function PortalHero({
             <span className="sm:block">without the $299 price tag.</span>
           </h1>
           <p className="mx-auto mt-8 sm:mt-10 max-w-2xl text-balance text-lg text-gray-600 sm:text-xl">
-            Start free. Upgrade from <span className="font-bold text-gray-900">$49/mo</span> as you grow.
+            Start <span className="font-bold text-gray-900">free</span>. Upgrade from $49/mo as you grow.
           </p>
           <div className="mt-9 flex flex-col items-center justify-center gap-y-4 gap-x-6 sm:flex-row">
             <a
