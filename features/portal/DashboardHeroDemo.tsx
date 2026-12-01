@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   MagnifyingGlassIcon,
-  MagnifyingGlassCircleIcon,
   DocumentMagnifyingGlassIcon,
   InformationCircleIcon,
   ChevronDownIcon,
@@ -23,11 +22,8 @@ import {
   ListBulletIcon,
   TagIcon,
   TableCellsIcon,
-  BanknotesIcon,
   ChartBarIcon,
-  ScaleIcon,
   BeakerIcon,
-  TrophyIcon,
   EnvelopeIcon,
   UserCircleIcon,
   CreditCardIcon,
@@ -268,6 +264,17 @@ export const DEMO_RESTART_EVENT = "appaso:hero-demo-restart";
 // scale the whole thing down to fit instead of letting it overflow into a
 // tall, sideways-scrolling slice on mobile.
 const DEMO_WIDTH = 1000;
+
+// Section heading, styled like SectionHeading in DashboardSidebar.tsx. Open
+// sections hide their chevron until hover there, so only closed ones show it.
+function DemoSectionHeading({ label, open }: { label: string; open: boolean }) {
+  return (
+    <p className="flex items-center justify-between px-2.5 pb-1 text-[11px] font-medium whitespace-nowrap text-gray-400">
+      <span>{label}</span>
+      {!open && <ChevronDownIcon className="size-3 -rotate-90" />}
+    </p>
+  );
+}
 
 function NavRow({
   icon: Icon,
@@ -609,8 +616,8 @@ export function DashboardHeroDemo() {
         {running && <Cursor x={cursor.x} y={cursor.y} pressed={pressed} visible={step !== "reset"} />}
 
         {/* Sidebar — mirrors features/dashboard/DashboardSidebar.tsx's structure,
-            labels, and icons as they'd show on this page (Keyword Research
-            active; Campaign Data collapsed). The side pane keeps the loop on
+            labels, and icons as they'd show on this page (Research active;
+            Search Ads and Market collapsed). The side pane keeps the loop on
             Keyword Research until it moves over to Keyword Performance. */}
         <aside className="flex w-48 shrink-0 flex-col bg-white border-r border-black/[0.08]">
           {/* Workspace switcher — its own bordered region, same as the real
@@ -627,44 +634,39 @@ export function DashboardHeroDemo() {
           <nav className="flex-1 overflow-y-auto p-2.5 space-y-1">
             <NavRow icon={Squares2X2Icon} label="My Apps" />
 
-            <NavRow icon={DocumentChartBarIcon} label="Reports" />
-            <NavRow icon={EyeIcon} label="Metadata" />
-            <NavRow icon={ClockIcon} label="Timeline" />
+            {/* Per-app pages, nested under My Apps like the real sidebar */}
+            <div className="ml-3.5 pl-2.5 border-l border-black/[0.08] space-y-1">
+              <NavRow icon={DocumentChartBarIcon} label="Reports" />
+              <NavRow icon={EyeIcon} label="Metadata" />
+              <NavRow icon={ClockIcon} label="Timeline" />
+            </div>
 
             <div className="pt-3">
-              <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-gray-400">Keyword Intelligence</p>
+              <DemoSectionHeading label="Keywords" open />
               <div className="space-y-1">
-                <NavRow icon={MagnifyingGlassIcon} label="Keyword Research" active={!perfOpen} />
-                <NavRow icon={DocumentMagnifyingGlassIcon} label="Keyword Inspector" />
-                <NavRow icon={PuzzlePieceIcon} label="Long Tail Keywords" />
+                <NavRow icon={MagnifyingGlassIcon} label="Research" active={!perfOpen} />
                 <div ref={perfNavRef} className={`rounded-lg transition-transform ${step === "pressPerfNav" ? "scale-[0.97]" : ""}`}>
-                  <NavRow icon={ArrowTrendingUpIcon} label="Keyword Performance" active={perfOpen} />
+                  <NavRow icon={ArrowTrendingUpIcon} label="Performance" active={perfOpen} />
                 </div>
+                <NavRow icon={DocumentMagnifyingGlassIcon} label="Inspector" />
+                <NavRow icon={PuzzlePieceIcon} label="Long Tail" />
                 <NavRow icon={TagIcon} label="Group by Intent" />
-                <NavRow icon={ListBulletIcon} label="Ranked Keywords" />
-                <NavRow icon={BeakerIcon} label="Keyword Simulator" />
+                <NavRow icon={ListBulletIcon} label="Ranked" />
+                <NavRow icon={BeakerIcon} label="Simulator" />
               </div>
             </div>
 
+            {/* Search Ads and Market start closed, as in the real sidebar */}
             <div className="pt-3">
-              <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-gray-400">ASA Intelligence</p>
-              <div className="space-y-1">
-                <NavRow icon={BanknotesIcon} label="Bid Suggestions" />
-                <NavRow icon={ChartBarIcon} label="Campaign Data" chevronOpen={false} />
-              </div>
+              <DemoSectionHeading label="Search Ads" open={false} />
             </div>
 
             <div className="pt-3">
-              <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-gray-400">Market Intelligence</p>
-              <div className="space-y-1">
-                <NavRow icon={MagnifyingGlassCircleIcon} label="App Explorer" />
-                <NavRow icon={ScaleIcon} label="Compare Apps" />
-              </div>
+              <DemoSectionHeading label="Market" open={false} />
             </div>
           </nav>
 
           <div className="border-t border-black/[0.08] p-2.5 space-y-0.5">
-            <FooterRow icon={TrophyIcon} label="Learn & Get Certified" />
             <FooterRow icon={EnvelopeIcon} label="Email support" />
             <FooterRow icon={CreditCardIcon} label="Manage Plan" badge="Enterprise" />
             <FooterRow icon={UserCircleIcon} label="Account settings" />

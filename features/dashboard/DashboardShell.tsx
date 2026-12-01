@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { usePathname, useParams, useSearchParams, useRouter } from "next/navigation";
 import { Bars3Icon } from "@heroicons/react/24/outline";
 import DashboardSidebar from "./DashboardSidebar";
+import type { SidebarSections } from "./sidebarSections";
 import { DashboardSearch } from "./DashboardSearch";
 import { PromoBanner } from "./PromoBanner";
 import { ReviewPromptBanner } from "@/features/review/ReviewPromptBanner";
@@ -103,12 +104,13 @@ type Props = {
   initialShowOnboarding?: boolean;
   initialTheme: Theme;
   initialSidebarCollapsed: boolean;
+  initialSidebarSections: SidebarSections;
   children: React.ReactNode;
 };
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, lastWorkspaceId, accessByWorkspace, roleByWorkspace, initialPlanSlug, initialWorkspaceLimit, initialCompetitorLimit, initialTrialEndsAt, initialCanStartTrial, initialShowOnboarding, initialTheme, initialSidebarCollapsed, children }: Props) {
+export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, lastWorkspaceId, accessByWorkspace, roleByWorkspace, initialPlanSlug, initialWorkspaceLimit, initialCompetitorLimit, initialTrialEndsAt, initialCanStartTrial, initialShowOnboarding, initialTheme, initialSidebarCollapsed, initialSidebarSections, children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const rawParams = useParams<{ id?: string }>();
@@ -498,6 +500,7 @@ export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, la
           planSlug={planSlug}
           workspaceLimit={workspaceLimit}
           initialCollapsed={initialSidebarCollapsed}
+          initialSections={initialSidebarSections}
           isMobileOpen={mobileNavOpen}
           onMobileClose={() => setMobileNavOpen(false)}
         />

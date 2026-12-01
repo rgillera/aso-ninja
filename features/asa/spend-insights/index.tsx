@@ -216,7 +216,7 @@ export default function SpendInsightsPage() {
         <FeatureLocked
           minPlan="pro"
           icon={LightBulbIcon}
-          title="ASA Intelligence is a Pro feature"
+          title="Search Ads is a Pro feature"
           description="Upgrade to Pro or above to find wasted Apple Search Ads spend and untapped keyword opportunities."
           benefits={[
             "Spot spend on keywords you already rank top 3 for organically",
@@ -242,7 +242,7 @@ export default function SpendInsightsPage() {
         {activeApp.store !== "ios" ? (
           <div className="mx-6 my-6 rounded-xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm flex flex-col items-center justify-center py-16 text-center">
             <DevicePhoneMobileIcon className="size-8 text-gray-700 light:text-gray-300 mb-3" />
-            <p className="text-sm font-medium text-gray-400 light:text-gray-600">ASA Intelligence is only available for iOS apps</p>
+            <p className="text-sm font-medium text-gray-400 light:text-gray-600">Search Ads is only available for iOS apps</p>
             <p className="text-xs text-gray-600 light:text-gray-400 mt-1">Apple Search Ads doesn&apos;t apply to Android listings.</p>
           </div>
         ) : connLoading ? (

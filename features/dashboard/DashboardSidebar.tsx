@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useSyncExternalStore } from "react";
+import type { SidebarSection, SidebarSections } from "./sidebarSections";
 import {
   ChevronDownIcon,
   Squares2X2Icon,
@@ -19,7 +20,6 @@ import {
   CreditCardIcon,
   LockClosedIcon,
   BeakerIcon,
-  TrophyIcon,
   MapIcon,
   ChartBarIcon,
   LightBulbIcon,
@@ -40,21 +40,17 @@ import { TourTooltip, TourPulse } from "@/features/onboarding/TourTooltip";
 import { TOUR_STEPS } from "@/features/onboarding/tour";
 import type { PlanSlug, Workspace, WorkspaceAccess, WorkspaceRole } from "@/libs/contracts";
 
-const LOCK_BADGE: Partial<Record<PlanSlug, { label: string; className: string }>> = {
-  basic: { label: "Basic", className: "bg-emerald-500/10 text-emerald-500 light:text-emerald-700" },
-  pro: { label: "Pro", className: "bg-violet-500/10 text-violet-400 light:text-violet-700" },
-  pro_plus: { label: "Pro+", className: "bg-amber-500/10 text-amber-500 light:text-amber-700" },
-  enterprise: { label: "Enterprise", className: "bg-indigo-500/10 text-indigo-400 light:text-indigo-700" },
-};
-
+// A grey lock on links above the viewer's plan; the plan name shows on hover.
+// Kept quiet so locked items don't outshout the labels.
 function PlanLockBadge({ minPlan }: { minPlan: PlanSlug }) {
-  const badge = LOCK_BADGE[minPlan] ?? LOCK_BADGE.enterprise!;
+  const label = PLAN_BADGE[minPlan].label;
   return (
     <span
-      className={`shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold ${badge.className}`}
-      title={`Requires the ${PLAN_BADGE[minPlan].label} plan or above`}
+      className="shrink-0 text-gray-600 light:text-gray-400"
+      title={`Requires the ${label} plan or above`}
+      aria-label={`Requires ${label}`}
     >
-      {badge.label}
+      <LockClosedIcon className="size-3.5" />
     </span>
   );
 }
@@ -101,13 +97,36 @@ function writeCollapsedCookie(value: boolean) {
   document.cookie = `sidebarCollapsed=${value ? "1" : "0"}; path=/; max-age=${COLLAPSED_COOKIE_MAX_AGE}; SameSite=Lax`;
 }
 
-// Section label in the full sidebar; a hairline in the icon rail.
-function SectionHeading({ label, rail }: { label: string; rail: boolean }) {
+// Which nav sections are open, kept in a cookie for the same reason as above.
+function writeSectionsCookie(sections: Record<SidebarSection, boolean>) {
+  const value = (Object.keys(sections) as SidebarSection[]).map((k) => `${k}:${sections[k] ? 1 : 0}`).join(",");
+  document.cookie = `sidebarSections=${value}; path=/; max-age=${COLLAPSED_COOKIE_MAX_AGE}; SameSite=Lax`;
+}
+
+// Section label in the full sidebar; a hairline in the icon rail. In the full
+// sidebar the label is a toggle that collapses the section's links.
+function SectionHeading({
+  label,
+  rail,
+  open,
+  onToggle,
+}: {
+  label: string;
+  rail: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
   return (
     <>
-      <p className={`px-3 pb-1.5 text-xs font-semibold uppercase tracking-widest text-gray-600 light:text-gray-400 ${rail ? "lg:hidden" : ""}`}>
-        {label}
-      </p>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`group w-full flex items-center justify-between px-3 pb-1 text-xs font-medium text-gray-500 light:text-gray-400 hover:text-gray-300 light:hover:text-gray-600 transition-colors ${rail ? "lg:hidden" : ""}`}
+      >
+        <span>{label}</span>
+        <ChevronDownIcon className={`size-3 transition ${open ? "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : "-rotate-90"}`} />
+      </button>
       {rail && <div className="hidden lg:block mx-3 mb-2 border-t border-white/[0.07] light:border-black/[0.08]" />}
     </>
   );
@@ -115,14 +134,17 @@ function SectionHeading({ label, rail }: { label: string; rail: boolean }) {
 
 const LONG_TAIL_HREF = "/dashboard/keywords/combination";
 
-const keywordLinks: { label: string; href: string; icon: typeof MagnifyingGlassIcon; minPlan?: PlanSlug; newBadge?: NewBadge }[] = [
-  { label: "Keyword Research", href: "/dashboard/keywords/research", icon: MagnifyingGlassIcon },
-  { label: "Keyword Inspector", href: "/dashboard/keywords/inspector", icon: DocumentMagnifyingGlassIcon, minPlan: "pro", newBadge: { launchedOn: "2026-10-19", showUntil: "2026-11-18" } },
-  { label: "Long Tail Keywords", href: LONG_TAIL_HREF, icon: PuzzlePieceIcon, minPlan: "pro" },
-  { label: "Keyword Performance", href: "/dashboard/keywords/performance", icon: ArrowTrendingUpIcon },
-  { label: "Group by Intent", href: "/dashboard/keywords/intent", icon: TagIcon, minPlan: "pro" },
-  { label: "Ranked Keywords", href: "/dashboard/keywords/ranked", icon: ListBulletIcon, minPlan: "pro_plus" },
-  { label: "Keyword Simulator", href: "/dashboard/keywords/simulator", icon: BeakerIcon, minPlan: "pro_plus" },
+// Labels drop the "Keyword" prefix since they sit under the Keywords heading;
+// fullLabel is the hover title in the icon rail, where there's no heading.
+// Ordered by use: the everyday pages first, Pro+ tools last.
+const keywordLinks: { label: string; fullLabel: string; href: string; icon: typeof MagnifyingGlassIcon; minPlan?: PlanSlug; newBadge?: NewBadge }[] = [
+  { label: "Research", fullLabel: "Keyword Research", href: "/dashboard/keywords/research", icon: MagnifyingGlassIcon },
+  { label: "Performance", fullLabel: "Keyword Performance", href: "/dashboard/keywords/performance", icon: ArrowTrendingUpIcon },
+  { label: "Inspector", fullLabel: "Keyword Inspector", href: "/dashboard/keywords/inspector", icon: DocumentMagnifyingGlassIcon, minPlan: "pro", newBadge: { launchedOn: "2026-10-19", showUntil: "2026-11-18" } },
+  { label: "Long Tail", fullLabel: "Long Tail Keywords", href: LONG_TAIL_HREF, icon: PuzzlePieceIcon, minPlan: "pro" },
+  { label: "Group by Intent", fullLabel: "Group by Intent", href: "/dashboard/keywords/intent", icon: TagIcon, minPlan: "pro" },
+  { label: "Ranked", fullLabel: "Ranked Keywords", href: "/dashboard/keywords/ranked", icon: ListBulletIcon, minPlan: "pro_plus" },
+  { label: "Simulator", fullLabel: "Keyword Simulator", href: "/dashboard/keywords/simulator", icon: BeakerIcon, minPlan: "pro_plus" },
 ];
 
 const marketLinks: { label: string; href: string; icon: typeof MagnifyingGlassIcon; minPlan?: PlanSlug }[] = [
@@ -159,6 +181,8 @@ type Props = {
   workspaceLimit?: number | null;
   /** Collapsed to the icon rail on first render, from the sidebarCollapsed cookie */
   initialCollapsed?: boolean;
+  /** Open/closed nav sections from the sidebarSections cookie */
+  initialSections?: SidebarSections;
   /** Below the lg breakpoint the sidebar renders as an off-canvas drawer, shown when true */
   isMobileOpen?: boolean;
   /** Closes the drawer — backdrop click, a nav link click, or Escape */
@@ -181,6 +205,7 @@ export default function DashboardSidebar({
   planSlug = "free",
   workspaceLimit,
   initialCollapsed = false,
+  initialSections = {},
   isMobileOpen = false,
   onMobileClose,
 }: Props) {
@@ -213,6 +238,19 @@ export default function DashboardSidebar({
     (!isOnPreviewRoute && currentPath.endsWith("/timeline"));
   const [open, setOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  // Saved choice from the cookie; otherwise Keywords starts open
+  // and the others closed. The section holding the current page always opens.
+  const [sectionOpen, setSectionOpen] = useState<Record<SidebarSection, boolean>>(() => ({
+    keyword: (initialSections.keyword ?? true) || keywordLinks.some((l) => currentPath.startsWith(l.href)),
+    asa: (initialSections.asa ?? false) || currentPath.startsWith("/dashboard/asa"),
+    market: (initialSections.market ?? false) || marketLinks.some((l) => currentPath.startsWith(l.href)),
+  }));
+  const toggleSection = (key: SidebarSection) =>
+    setSectionOpen((s) => {
+      const next = { ...s, [key]: !s[key] };
+      writeSectionsCookie(next);
+      return next;
+    });
   const [asaAccountOpen, setAsaAccountOpen] = useState(
     asaAccountLinks.some((l) => currentPath.startsWith(l.href))
   );
@@ -243,6 +281,11 @@ export default function DashboardSidebar({
   const rail = collapsed && !tourActive;
   const railHide = rail ? "lg:hidden" : "";
   const railLink = rail ? "lg:justify-center lg:px-0" : "";
+  // The tour points at a Keywords link, so that section stays open.
+  const keywordOpen = sectionOpen.keyword || tourActive;
+  // A closed section hides its links in the full sidebar; the icon rail has no
+  // headings to reopen it with, so there they always show.
+  const sectionBody = (isOpen: boolean) => (isOpen ? "" : rail ? "hidden lg:block" : "hidden");
   const navRef = useRef<HTMLElement>(null);
   // The tour ends on Keyword Performance: where the keywords they just
   // researched get tracked day by day from here on. (Long Tail, the other
@@ -417,7 +460,7 @@ export default function DashboardSidebar({
           icon={<MapIcon className="size-4 text-indigo-400 light:text-indigo-600 shrink-0 mt-0.5" />}
           message={
             <>
-              That&apos;s the tour. Check <span className="font-semibold text-white light:text-gray-900">Keyword Performance</span> anytime to see how your keywords rank day by day, how you compare with competitors, and export a full report.
+              That&apos;s the tour. Check <span className="font-semibold text-white light:text-gray-900">Keywords › Performance</span> anytime to see how your keywords rank day by day, how you compare with competitors, and export a full report.
             </>
           }
           buttonLabel="Done"
@@ -441,6 +484,9 @@ export default function DashboardSidebar({
 
         {hasAsoIntelligence && (
         <>
+        {/* Per-app pages, nested under My Apps since they show the selected
+            app. The rail has no room for nesting, so it shows them flat. */}
+        <div className={`ml-4 pl-3 border-l border-white/[0.07] light:border-black/[0.08] space-y-0.5 ${rail ? "lg:ml-0 lg:pl-0 lg:border-l-0" : ""}`}>
         <a
           href={reportHref()}
           title={rail ? "Reports" : undefined}
@@ -480,15 +526,16 @@ export default function DashboardSidebar({
           <span className={`flex-1 ${railHide}`}>Timeline</span>
           {!rail && !isPlanAtLeast(planSlug, "pro") && <PlanLockBadge minPlan="pro" />}
         </a>
+        </div>
 
         <div className="pt-3">
-          <SectionHeading label="Keyword Intelligence" rail={rail} />
-          <div className="space-y-0.5">
+          <SectionHeading label="Keywords" rail={rail} open={keywordOpen} onToggle={() => toggleSection("keyword")} />
+          <div className={`space-y-0.5 ${sectionBody(keywordOpen)}`}>
             {keywordLinks.map((link) => (
               <a
                 key={link.href}
                 href={link.href}
-                title={rail ? link.label : undefined}
+                title={rail ? link.fullLabel : undefined}
                 className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${railLink} ${
                   currentPath.startsWith(link.href)
                     ? "bg-white/10 light:bg-indigo-50 text-white light:text-indigo-700"
@@ -513,8 +560,8 @@ export default function DashboardSidebar({
 
         {hasAsaIntelligence && (
         <div className="pt-3">
-          <SectionHeading label="ASA Intelligence" rail={rail} />
-          <div className="space-y-0.5">
+          <SectionHeading label="Search Ads" rail={rail} open={sectionOpen.asa} onToggle={() => toggleSection("asa")} />
+          <div className={`space-y-0.5 ${sectionBody(sectionOpen.asa)}`}>
             <a
               href="/dashboard/asa/bids"
               title={rail ? "Bid Suggestions" : undefined}
@@ -584,8 +631,8 @@ export default function DashboardSidebar({
 
         {hasMarketIntelligence && (
         <div className="pt-3">
-          <SectionHeading label="Market Intelligence" rail={rail} />
-          <div className="space-y-0.5">
+          <SectionHeading label="Market" rail={rail} open={sectionOpen.market} onToggle={() => toggleSection("market")} />
+          <div className={`space-y-0.5 ${sectionBody(sectionOpen.market)}`}>
             {marketLinks.map((link) => {
               const isActive = currentPath.startsWith(link.href);
               return (
@@ -614,18 +661,6 @@ export default function DashboardSidebar({
 
       {/* Account footer */}
       <div className={`border-t border-white/[0.07] light:border-black/[0.08] p-2.5 space-y-0.5 ${rail ? "lg:px-2" : ""}`}>
-        <a
-          href="/dashboard/certification"
-          title={rail ? "Learn & Get Certified" : undefined}
-          className={`flex items-center gap-3 w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${railLink} ${
-            currentPath.startsWith("/dashboard/certification")
-              ? "bg-white/10 light:bg-indigo-50 text-white light:text-indigo-700"
-              : "text-gray-500 hover:bg-white/5 light:hover:bg-black/[0.04] hover:text-white light:hover:text-gray-900"
-          }`}
-        >
-          <TrophyIcon className="size-5 shrink-0" />
-          <span className={railHide}>Learn &amp; Get Certified</span>
-        </a>
         <FreeAuditSidebarLink rail={rail} railHide={railHide} railLink={railLink} />
         {canManagePlan ? (
           <a

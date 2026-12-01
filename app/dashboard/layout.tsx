@@ -8,6 +8,7 @@ import { MixpanelIdentify } from "@/components/MixpanelIdentify";
 import { ActivityHeartbeat } from "@/features/activity/ActivityHeartbeat";
 import { resolveActiveWorkspaceId } from "@/libs/workspace";
 import { DashboardShell } from "@/features/dashboard/DashboardShell";
+import { parseSidebarSections } from "@/features/dashboard/sidebarSections";
 import { getWorkspacePlanState } from "@/features/subscription/actions";
 import { onboardedCookieName } from "@/features/onboarding/onboarding-checklist";
 import type { Theme } from "@/features/dashboard/ThemeContext";
@@ -34,6 +35,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const lastWorkspaceId = cookieStore.get("lastWorkspaceId")?.value;
   const initialTheme: Theme = cookieStore.get("theme")?.value === "dark" ? "dark" : "light";
   const initialSidebarCollapsed = cookieStore.get("sidebarCollapsed")?.value === "1";
+  const initialSidebarSections = parseSidebarSections(cookieStore.get("sidebarSections")?.value);
 
   const [{ data: workspaces }, { data: apps }, { data: memberships }] = await Promise.all([
     supabase.from("workspaces").select("*").order("created_at", { ascending: true }),
@@ -112,6 +114,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           initialShowOnboarding={initialShowOnboarding}
           initialTheme={initialTheme}
           initialSidebarCollapsed={initialSidebarCollapsed}
+          initialSidebarSections={initialSidebarSections}
         >
           {children}
         </DashboardShell>

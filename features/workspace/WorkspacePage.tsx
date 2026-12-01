@@ -24,9 +24,9 @@ type MemberWithProfile = WorkspaceMember & {
 };
 
 const ACCESS_LABELS: Record<WorkspaceAccess, string> = {
-  aso_intelligence: "Keyword Intelligence",
-  asa_intelligence: "ASA Intelligence",
-  market_intelligence: "Market Intelligence",
+  aso_intelligence: "Keywords",
+  asa_intelligence: "Search Ads",
+  market_intelligence: "Market",
 };
 
 type Props = {
