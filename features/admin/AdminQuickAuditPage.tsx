@@ -26,7 +26,7 @@ const CATEGORY_LABEL: Record<AuditFinding["category"], string> = {
   metadata: "Metadata",
 };
 
-type EmailMode = "audit" | "uninterested" | "followup";
+type EmailMode = "audit" | "uninterested" | "followup" | "autoreply";
 
 // Every email ends with the sending tool's merge tag (ManyReach fills in the
 // sender's signature), so the copied text is ready to paste as-is.
@@ -80,6 +80,26 @@ function buildEmailBody(r: QuickAuditResult, picked: AuditFinding[], firstName: 
       SECOND_AUDIT_BOOKING,
       "",
       "If now isn't the right time, no worries. This is my last note, and both audits are yours to keep either way.",
+    ].join("\n");
+  }
+  // Only an automated reply came back (support desk, ticket bot, out of
+  // office): no human said yes, so don't thank them for "getting back".
+  // Lead with the findings so the agent has something worth passing on, and
+  // make the ask a forward to whoever owns growth, not a call.
+  if (mode === "autoreply") {
+    return [
+      "Hi there!",
+      "",
+      `No rush on this one, it isn't a support request. I put together a quick App Store audit for ${r.shortName} and found a few things holding back its downloads:`,
+      "",
+      items.join("\n\n"),
+      "",
+      "Could you pass this along to whoever handles marketing or app growth? They're quick fixes, and they're free to use either way.",
+      "",
+      `If they'd like a hand, we're happy to walk them through how we'd get ${r.shortName} into the top 10 for its target keywords on a free 15-minute call:`,
+      link,
+      "",
+      "Thanks for your help!",
     ].join("\n");
   }
   // They said no: still hand over the audit as a free gift, no ask this
@@ -440,6 +460,10 @@ export default function AdminQuickAuditPage({ initialHistory }: { initialHistory
                       <input type="checkbox" checked={followup} onChange={(e) => switchMode(e.target.checked ? "followup" : "audit")} className="accent-indigo-500" />
                       Follow-up
                       {generating && <ArrowPathIcon className="size-3.5 animate-spin text-indigo-500" />}
+                    </label>
+                    <label className="mr-3 flex items-center gap-2 text-xs text-gray-400 light:text-gray-600 cursor-pointer" title="They only sent an automated reply (support queue, out of office): ask to forward the audit to whoever handles the app's growth">
+                      <input type="checkbox" checked={mode === "autoreply"} onChange={(e) => switchMode(e.target.checked ? "autoreply" : "audit")} className="accent-indigo-500" />
+                      Auto-reply
                     </label>
                     <label className="mr-3 flex items-center gap-2 text-xs text-gray-400 light:text-gray-600 cursor-pointer">
                       <input type="checkbox" checked={mode === "uninterested"} onChange={(e) => switchMode(e.target.checked ? "uninterested" : "audit")} className="accent-indigo-500" />
