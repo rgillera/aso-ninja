@@ -200,3 +200,55 @@ export function VisibilityScoreChart({ apps, data, loading, competitorsLocked = 
     </div>
   );
 }
+
+// Made-up 30-day trend for the locked preview: a gently rising app line and a
+// flatter competitor line. Fixed numbers (no randomness) so it renders the
+// same on every load and never hints at the user's real data.
+const PREVIEW_ROWS = Array.from({ length: 30 }, (_, i) => ({
+  i,
+  you: Math.round(1200 + i * 38 + Math.sin(i / 2.3) * 160 + Math.cos(i / 4.1) * 90),
+  them: Math.round(1900 + i * 12 + Math.sin(i / 3.1 + 1) * 140),
+}));
+
+/** Free: a blurred sample chart behind an upgrade prompt. */
+export function LockedVisibilityPreview() {
+  return (
+    <div className="relative h-60 overflow-hidden">
+      <div aria-hidden className="pointer-events-none absolute inset-0 select-none px-2 pt-4 blur-[6px] opacity-60">
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart data={PREVIEW_ROWS} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
+            <defs>
+              {[0, 1].map((i) => (
+                <linearGradient key={i} id={`vs-preview-grad-${i}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={SERIES_COLORS[i]} stopOpacity={0.3} />
+                  <stop offset="95%" stopColor={SERIES_COLORS[i]} stopOpacity={0.02} />
+                </linearGradient>
+              ))}
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
+            <XAxis dataKey="i" tick={false} axisLine={{ stroke: "#ffffff1a" }} tickLine={false} />
+            <YAxis tick={false} axisLine={false} tickLine={false} width={48} />
+            <Area type="monotone" dataKey="them" stroke={SERIES_COLORS[1]} strokeWidth={2} fill="url(#vs-preview-grad-1)" isAnimationActive={false} />
+            <Area type="monotone" dataKey="you" stroke={SERIES_COLORS[0]} strokeWidth={2} fill="url(#vs-preview-grad-0)" isAnimationActive={false} />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="relative flex h-full flex-col items-center justify-center gap-2 text-center px-6">
+        <span className="flex size-10 items-center justify-center rounded-full bg-[#141417]/80 light:bg-white/80 ring-1 ring-violet-500/30">
+          <LockClosedIcon className="size-5 text-violet-400 light:text-violet-700" />
+        </span>
+        <p className="text-sm font-semibold text-white light:text-gray-900">Search Visibility is a Pro feature</p>
+        <p className="text-xs text-gray-400 light:text-gray-600 max-w-xs">
+          Upgrade to <span className="font-semibold text-white light:text-gray-900">Pro</span> to see how often your app shows up in search each day, and compare it with competitors.
+        </p>
+        <Link
+          href="/dashboard/subscription"
+          className="mt-1 rounded-lg bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-400 light:text-violet-700 hover:bg-violet-500/20 transition-colors"
+        >
+          Upgrade to Pro
+        </Link>
+      </div>
+    </div>
+  );
+}

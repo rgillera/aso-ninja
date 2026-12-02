@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { MagnifyingGlassIcon, ArrowTrendingUpIcon, ChevronDownIcon, ChevronUpIcon, ExclamationTriangleIcon, InformationCircleIcon, LockClosedIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, ArrowTrendingUpIcon, ChevronDownIcon, ChevronUpIcon, ExclamationTriangleIcon, InformationCircleIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AppHeader } from "@/features/aso/AppHeader";
 import { useActiveApp, useActiveAppResolving, ActiveAppLoading } from "@/features/dashboard/ActiveAppContext";
 import { useWorkspaceId } from "@/features/dashboard/WorkspaceContext";
@@ -18,7 +17,7 @@ import { usePersistedOpen } from "@/features/dashboard/usePersistedOpen";
 import { PerformanceTable } from "./PerformanceTable";
 import { CompetitorsStrip } from "./CompetitorsStrip";
 import { exportPerformanceReport } from "./exportReport";
-import { VisibilityScoreChart, type ChartApp } from "./VisibilityScoreChart";
+import { VisibilityScoreChart, LockedVisibilityPreview, type ChartApp } from "./VisibilityScoreChart";
 import { useCoalescedFetch, postJson } from "./useCoalescedFetch";
 import { VolumeHistoryPanel } from "./VolumeHistoryPanel";
 import { RankHistoryPanel } from "./RankHistoryPanel";
@@ -793,19 +792,7 @@ export default function KeywordPerformancePage() {
             </button>
           </CardHeader>
           {chartOpen && (visibilityLocked ? (
-            <div className="flex h-56 flex-col items-center justify-center gap-2 text-center px-6">
-              <LockClosedIcon className="size-6 text-violet-400 light:text-violet-700" />
-              <p className="text-sm font-semibold text-white light:text-gray-900">Search Visibility is a Pro feature</p>
-              <p className="text-xs text-gray-400 light:text-gray-600 max-w-xs">
-                Upgrade to <span className="font-semibold text-white light:text-gray-900">Pro</span> to see how often your app shows up in search each day, and compare it with competitors.
-              </p>
-              <Link
-                href="/dashboard/subscription"
-                className="mt-1 text-xs font-semibold text-violet-400 light:text-violet-700 hover:text-violet-300 transition-colors underline underline-offset-2"
-              >
-                Upgrade to Pro
-              </Link>
-            </div>
+            <LockedVisibilityPreview />
           ) : (
             <VisibilityScoreChart apps={chartApps} data={visibility} loading={visibilityLoading} competitorsLocked={competitorLinesLocked} />
           ))}

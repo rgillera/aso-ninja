@@ -43,6 +43,8 @@ export function KeywordSuggestionsPanel({
 }: Props) {
   const planSlug = usePlanSlug();
   const aiLocked = !isPlanAtLeast(planSlug, "pro");
+  // Free can't add or see competitors, so the gap has nothing to compare.
+  const competitorGapLocked = planSlug === "free";
   const [open, toggleOpen] = usePersistedOpen("research:keyword-suggestions-open");
   const [activeTab, setActiveTab] = useState<string>(SUGGESTION_TABS[0].label);
 
@@ -75,11 +77,11 @@ export function KeywordSuggestionsPanel({
                     : "border-transparent text-gray-500 hover:text-gray-300 light:hover:text-gray-700"
                 }`}
               >
-                {tab.ai ? (
+                {tab.ai || tab.label === "Competitor Gap" ? (
                   <span className="flex items-center gap-1.5">
-                    <span className="text-[10px]">✦</span>
+                    {tab.ai && <span className="text-[10px]">✦</span>}
                     {tab.label}
-                    {aiLocked && (
+                    {(tab.ai ? aiLocked : competitorGapLocked) && (
                       <span className="rounded-full bg-violet-500/10 px-1.5 py-px text-[10px] font-semibold text-violet-400 light:text-violet-700">
                         Pro
                       </span>
