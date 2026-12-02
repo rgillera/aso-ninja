@@ -279,7 +279,28 @@ async function fetchAndroidPrivacyPolicyUrlImpl(bundleId: string, country: strin
   }
 }
 
-const cachedFetchAndroidPrivacyPolicyUrl = unstable_cache(fetchAndroidPrivacyPolicyUrlImpl, ["android-privacy-policy-url"], { revalidate: CACHE_REVALIDATE_SECONDS });
+// Developer contact fields from Play's app() detail response. Play requires a
+// contact email on every listing, so `email` is usually present. Uncached: the
+// backfill cron fetches each app once and stores the result.
+// Returns null on a fetch failure (vs. an object with null fields when the
+// listing simply has none), so callers can tell "retry later" from "done".
+export async function fetchAndroidDeveloperContact(
+  bundleId: string,
+  country: string
+): Promise<{ email: string | null; website: string | null; privacyPolicy: string | null } | null> {
+  try {
+    const gplay = await import("google-play-scraper");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const api: any = gplay.default ?? gplay;
+    const r = await api.app({ appId: bundleId, country: country.toLowerCase(), lang: playLang(country) });
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+    return { email: str(r.developerEmail), website: str(r.developerWebsite), privacyPolicy: str(r.privacyPolicy) };
+  } catch {
+    return null;
+  }
+}
+
+const cachedFetchAndroidPrivacyPolicyUrl =unstable_cache(fetchAndroidPrivacyPolicyUrlImpl, ["android-privacy-policy-url"], { revalidate: CACHE_REVALIDATE_SECONDS });
 
 export async function fetchAndroidPrivacyPolicyUrl(bundleId: string, country: string): Promise<string | null> {
   try {
