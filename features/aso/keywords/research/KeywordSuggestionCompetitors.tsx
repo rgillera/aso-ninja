@@ -252,8 +252,6 @@ export function KeywordSuggestionCompetitors({
   activeApp, trackedKeywords, competitors, onCompetitorsChange, onAddKeyword, onAddKeywords, onRemoveKeyword, translateToggle, active,
 }: Props) {
   const planSlug = usePlanSlug();
-  // Free sees how many keywords fall in each group, not which ones.
-  const gapLocked = planSlug === "free";
   const [data, setData] = useState<CompetitorKeywordsResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchKey, setFetchKey] = useState<string | null>(null);
@@ -322,7 +320,7 @@ export function KeywordSuggestionCompetitors({
       .finally(() => { if (latestKeyRef.current === key) setLoading(false); });
   }, [active, activeApp?.store_id, activeApp?.country, competitors, fetchKey, refreshCount]);
 
-  const selectedKeywords = gapLocked ? [] : data?.keywords.filter((k) => k.bucket === selected) ?? [];
+  const selectedKeywords = data?.keywords.filter((k) => k.bucket === selected) ?? [];
   const visible = selectedKeywords.slice(0, visibleCount);
   const visibleTermsKey = visible.map((k) => k.term).join("\n");
 
@@ -353,11 +351,24 @@ export function KeywordSuggestionCompetitors({
     return <p className="px-4 py-4 text-xs text-gray-600 light:text-gray-400 text-center">Select an app to see competitor keywords.</p>;
   }
 
+  // Free can't add or see competitors, so the gap has nothing to compare.
+  // Same lock screen as the AI Suggestions tab.
+  if (planSlug === "free") {
+    return (
+      <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
+        <span className="flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-400 light:text-violet-700 mb-3">
+          <LockClosedIcon className="size-2.5" />
+          Pro
+        </span>
+        <p className="text-xs font-medium text-gray-400 light:text-gray-600">Competitor Gap is a Pro feature</p>
+        <p className="mt-1 text-xs text-gray-600 light:text-gray-400 max-w-xs">Upgrade to Pro or above to see the keywords your competitors rank for that you&apos;re missing.</p>
+      </div>
+    );
+  }
+
   if (!competitors.length) {
     const canManage = Boolean(activeApp && onCompetitorsChange);
     const multiCompetitor = isPlanAtLeast(planSlug, "pro");
-    // Free can't add competitors at all, so the CTA goes to upgrade instead.
-    const addLocked = planSlug === "free";
 
     return (
       <div className="flex flex-col items-center px-6 py-8 text-center">
@@ -368,16 +379,7 @@ export function KeywordSuggestionCompetitors({
         <p className="mt-1 max-w-sm text-xs text-gray-500 light:text-gray-500">
           Add the apps you compete with in search. We compare their ranks with yours and show the keywords you&apos;re missing.
         </p>
-        {canManage && addLocked && (
-          <Link
-            href="/dashboard/subscription"
-            className="mt-4 flex items-center gap-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 px-4 py-2 text-xs font-semibold text-white transition-colors"
-          >
-            <LockClosedIcon className="size-3.5" />
-            Upgrade to Pro to add competitors
-          </Link>
-        )}
-        {canManage && !addLocked && (
+        {canManage && (
           <button
             type="button"
             onClick={() => setShowCompetitorModal(true)}
@@ -390,9 +392,7 @@ export function KeywordSuggestionCompetitors({
         {/* Free and Basic allow a single competitor (plans.competitor_limit),
             too few for the 5 to 8 the gap matrix is built around. */}
         <p className="mt-3 text-[11px] text-gray-600 light:text-gray-400">
-          {addLocked ? (
-            <>Pro compares you with up to 5 competitors, Pro+ with 8.</>
-          ) : multiCompetitor ? (
+          {multiCompetitor ? (
             <>Works best with {isPlanAtLeast(planSlug, "pro_plus") ? "5 to 8" : "up to 5"} competitors.</>
           ) : (
             <>
@@ -471,7 +471,6 @@ export function KeywordSuggestionCompetitors({
             <button
               key={b.key}
               onClick={() => select(b.key)}
-              disabled={gapLocked}
               className={`group text-left rounded-xl px-3.5 py-3 ring-1 transition-all ${
                 b.key === "unchecked" ? "col-span-2 md:col-span-1" : ""
               } ${
@@ -518,23 +517,6 @@ export function KeywordSuggestionCompetitors({
         </div>
       )}
 
-      {gapLocked ? (
-        <div className="mt-3 pt-5 pb-2 border-t border-white/[0.05] light:border-black/[0.04] flex flex-col items-center text-center">
-          <span className="mb-2 flex size-8 items-center justify-center rounded-lg bg-violet-500/10">
-            <LockClosedIcon className="size-4 text-violet-400 light:text-violet-700" />
-          </span>
-          <p className="text-sm font-medium text-gray-200 light:text-gray-800">See the keywords behind these numbers</p>
-          <p className="mt-1 max-w-sm text-xs text-gray-500">
-            Upgrade to Pro to see which keywords your competitors rank for, where you&apos;re losing to them, and add the gaps to your list.
-          </p>
-          <Link
-            href="/dashboard/subscription"
-            className="mt-3 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-violet-500"
-          >
-            See plans
-          </Link>
-        </div>
-      ) : (
       <div className="mt-3 pt-3 border-t border-white/[0.05] light:border-black/[0.04]">
         <div className="flex items-start justify-between gap-3 mb-2.5">
           <p className="text-xs text-gray-500 leading-relaxed">
@@ -574,7 +556,6 @@ export function KeywordSuggestionCompetitors({
           </>
         )}
       </div>
-      )}
     </div>
   );
 }
