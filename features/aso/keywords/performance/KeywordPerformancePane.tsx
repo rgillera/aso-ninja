@@ -124,7 +124,10 @@ export function KeywordPerformancePane({
           { label: "Opportunity", value: row.opportunity == null ? "-" : String(row.opportunity), locked: planSlug === "free" },
           // Same split as Keyword Research's column: an unconnected app has no
           // download data at all, a connected one just none for this keyword.
-          !downloadsConnection?.connected
+          // Locked below Pro, as the table's column is.
+          !isPlanAtLeast(planSlug, "pro")
+            ? { label: "Est. daily downloads", value: "", locked: true }
+            : !downloadsConnection?.connected
             ? { label: "Est. daily downloads", value: "Not connected", muted: true }
             : { label: "Est. daily downloads", value: row.estimatedDownloads == null ? "-" : DOWNLOADS_FORMATTER.format(row.estimatedDownloads) },
         ]}
