@@ -661,7 +661,10 @@ export default function DashboardSidebar({
 
       {/* Account footer */}
       <div className={`border-t border-white/[0.07] light:border-black/[0.08] p-2.5 space-y-0.5 ${rail ? "lg:px-2" : ""}`}>
-        <FreeAuditSidebarLink rail={rail} railHide={railHide} railLink={railLink} />
+        {/* Paid Pro / Pro+ don't get the audit pitch; the signup trial (slug "pro") still does. */}
+        {!((planSlug === "pro" || planSlug === "pro_plus") && trialDays === null) && (
+          <FreeAuditSidebarLink rail={rail} railHide={railHide} railLink={railLink} />
+        )}
         {canManagePlan ? (
           <a
             href="/dashboard/subscription"
