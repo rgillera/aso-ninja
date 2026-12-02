@@ -8,6 +8,7 @@ import { fetchLiveSearchResults } from "./liveSearch";
 import { useActiveApp } from "@/features/dashboard/ActiveAppContext";
 import { useWorkspaceId } from "@/features/dashboard/WorkspaceContext";
 import { PlanLimitMessage } from "@/features/subscription/PlanLimitMessage";
+import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import type { CompetitorApp } from "./ManageCompetitorsModal";
 
 const LIVE_SEARCH_DISPLAY_LIMIT = 20;
@@ -60,13 +61,14 @@ function Stars({ rating }: { rating: number }) {
 
 
 function AppRow({
-  app, store, isCurrentApp, addStatus, onAddCompetitor,
+  app, store, isCurrentApp, addStatus, onAddCompetitor, canAddCompetitor,
 }: {
   app: AppSearchResult;
   store: "ios" | "android";
   isCurrentApp: boolean;
   addStatus: AddStatus;
   onAddCompetitor: (app: AppSearchResult) => void;
+  canAddCompetitor: boolean;
 }) {
   const storeUrl = store === "ios"
     ? app.trackId ? `https://apps.apple.com/app/id${app.trackId}` : null
@@ -76,7 +78,7 @@ function AppRow({
     <div className="border-b border-gray-100 last:border-0 px-3 py-2">
       <div className="flex items-center gap-2.5">
         <span className="text-[9px] font-bold text-gray-300 light:text-gray-700 w-3 shrink-0 text-center">{app.position}</span>
-        <div className={`relative w-11 h-11 overflow-hidden shrink-0 bg-gray-100 border border-black/[0.06] ${store === "android" ? "rounded-xl" : "rounded-2xl"} ${!isCurrentApp ? "group/icon" : ""}`}>
+        <div className={`relative w-11 h-11 overflow-hidden shrink-0 bg-gray-100 border border-black/[0.06] ${store === "android" ? "rounded-xl" : "rounded-2xl"} ${!isCurrentApp && canAddCompetitor ? "group/icon" : ""}`}>
           {app.icon && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -86,7 +88,7 @@ function AppRow({
               onError={(e) => { e.currentTarget.style.display = "none"; }}
             />
           )}
-          {!isCurrentApp && (
+          {!isCurrentApp && canAddCompetitor && (
             <button
               type="button"
               onClick={() => onAddCompetitor(app)}
@@ -143,7 +145,7 @@ function AppRow({
 }
 
 function PhoneFrame({
-  keyword, apps, loading, error, store, currentStoreId, addingStoreId, addedStoreIds, onAddCompetitor,
+  keyword, apps, loading, error, store, currentStoreId, addingStoreId, addedStoreIds, onAddCompetitor, canAddCompetitors,
 }: {
   keyword: string;
   apps: AppSearchResult[];
@@ -154,6 +156,7 @@ function PhoneFrame({
   addingStoreId: string | null;
   addedStoreIds: Set<string>;
   onAddCompetitor: (app: AppSearchResult) => void;
+  canAddCompetitors: boolean;
 }) {
   const isAndroid = store === "android";
   return (
@@ -305,6 +308,7 @@ function PhoneFrame({
                     isCurrentApp={!!currentStoreId && id === currentStoreId}
                     addStatus={addingStoreId === id ? "adding" : addedStoreIds.has(id) ? "added" : "idle"}
                     onAddCompetitor={onAddCompetitor}
+                    canAddCompetitor={canAddCompetitors}
                   />
                 );
               })}
@@ -340,6 +344,8 @@ export function LiveSearchPanel({ keyword, store, country, onClose, onCompetitor
   const [addingStoreId, setAddingStoreId] = useState<string | null>(null);
   const [addedStoreIds, setAddedStoreIds] = useState<Set<string>>(new Set());
   const [addError, setAddError] = useState<string | null>(null);
+  // Adding competitors is Pro-only; Free just sees the results.
+  const canAddCompetitors = usePlanSlug() !== "free";
 
   useEffect(() => {
     setLoading(true);
@@ -414,9 +420,11 @@ export function LiveSearchPanel({ keyword, store, country, onClose, onCompetitor
           </button>
         </div>
 
-        <p className="px-6 py-2 border-b border-white/[0.07] light:border-black/[0.08] shrink-0 text-[11px] text-gray-500">
-          Tip: hover an app icon below and click it to add that app as a competitor.
-        </p>
+        {canAddCompetitors && (
+          <p className="px-6 py-2 border-b border-white/[0.07] light:border-black/[0.08] shrink-0 text-[11px] text-gray-500">
+            Tip: hover an app icon below and click it to add that app as a competitor.
+          </p>
+        )}
 
         {addError && (
           <div className="flex items-center gap-2 px-6 py-2 bg-red-500/10 border-b border-red-500/20 text-red-400 light:text-red-600 text-[11px] shrink-0">
@@ -440,6 +448,7 @@ export function LiveSearchPanel({ keyword, store, country, onClose, onCompetitor
             addingStoreId={addingStoreId}
             addedStoreIds={addedStoreIds}
             onAddCompetitor={handleAddCompetitor}
+            canAddCompetitors={canAddCompetitors}
           />
         </div>
       </div>

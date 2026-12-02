@@ -91,25 +91,21 @@ export async function GET(request: NextRequest) {
     supabase.from("apps").select("store, country, workspace_id").eq("id", appId).maybeSingle(),
     supabase
       .from("app_competitors")
-      .select("store_id, name, icon_url, developer, status")
+      .select("store_id, name, icon_url, developer")
       .eq("app_id", appId)
       .order("created_at", { ascending: true }),
   ]);
 
-  // Free only sees what its limit allows, so competitors left over from a Pro
-  // trial or a paid plan stay hidden (and come back on upgrade). The slice
-  // covers the gap between a trial ending and the cron freezing the extras.
-  // A failed plan lookup leaves the list as is rather than hiding a paying
-  // user's competitors.
+  // Competitors are a Pro feature: Free sees none, including ones left over
+  // from a Pro trial or a paid plan. The rows stay in the DB, so they come
+  // back on upgrade. A failed plan lookup leaves the list as is rather than
+  // hiding a paying user's competitors.
   let rows = allRows ?? [];
   if (appRow?.workspace_id) {
     const { data: plan } = await supabase
       .rpc("get_workspace_plan", { p_workspace_id: appRow.workspace_id })
       .single();
-    const { slug, competitor_limit: limit } = (plan ?? {}) as { slug?: string; competitor_limit?: number | null };
-    if (slug === "free") {
-      rows = rows.filter((row) => row.status === "active").slice(0, limit ?? undefined);
-    }
+    if ((plan as { slug?: string } | null)?.slug === "free") rows = [];
   }
 
   if (!appRow?.store) {
@@ -149,6 +145,18 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = await createClient();
+
+  // Adding competitors is a Pro feature (GET hides them on Free too).
+  const { data: plan } = await supabase
+    .rpc("get_workspace_plan", { p_workspace_id: workspaceId })
+    .single();
+  if ((plan as { slug?: string } | null)?.slug === "free") {
+    return NextResponse.json(
+      { error: "Adding competitors is a Pro feature. Upgrade to Pro to compare against competitor apps." },
+      { status: 403 }
+    );
+  }
+
   let appId = clientAppId;
 
   if (!appId && bundleId && storeId && appName && store) {

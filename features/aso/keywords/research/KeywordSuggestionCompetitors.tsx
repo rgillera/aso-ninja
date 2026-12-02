@@ -356,6 +356,8 @@ export function KeywordSuggestionCompetitors({
   if (!competitors.length) {
     const canManage = Boolean(activeApp && onCompetitorsChange);
     const multiCompetitor = isPlanAtLeast(planSlug, "pro");
+    // Free can't add competitors at all, so the CTA goes to upgrade instead.
+    const addLocked = planSlug === "free";
 
     return (
       <div className="flex flex-col items-center px-6 py-8 text-center">
@@ -366,7 +368,16 @@ export function KeywordSuggestionCompetitors({
         <p className="mt-1 max-w-sm text-xs text-gray-500 light:text-gray-500">
           Add the apps you compete with in search. We compare their ranks with yours and show the keywords you&apos;re missing.
         </p>
-        {canManage && (
+        {canManage && addLocked && (
+          <Link
+            href="/dashboard/subscription"
+            className="mt-4 flex items-center gap-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 px-4 py-2 text-xs font-semibold text-white transition-colors"
+          >
+            <LockClosedIcon className="size-3.5" />
+            Upgrade to Pro to add competitors
+          </Link>
+        )}
+        {canManage && !addLocked && (
           <button
             type="button"
             onClick={() => setShowCompetitorModal(true)}
@@ -379,7 +390,9 @@ export function KeywordSuggestionCompetitors({
         {/* Free and Basic allow a single competitor (plans.competitor_limit),
             too few for the 5 to 8 the gap matrix is built around. */}
         <p className="mt-3 text-[11px] text-gray-600 light:text-gray-400">
-          {multiCompetitor ? (
+          {addLocked ? (
+            <>Pro compares you with up to 5 competitors, Pro+ with 8.</>
+          ) : multiCompetitor ? (
             <>Works best with {isPlanAtLeast(planSlug, "pro_plus") ? "5 to 8" : "up to 5"} competitors.</>
           ) : (
             <>

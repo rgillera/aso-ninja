@@ -46,7 +46,10 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
   // one frees a slot.
   const limit = useCompetitorLimit();
   const planSlug = usePlanSlug();
-  const atLimit = limit != null && draft.size >= limit;
+  // Free can't add competitors at all (the API rejects it, and hides any
+  // kept from a trial or an earlier plan).
+  const addLocked = planSlug === "free";
+  const atLimit = addLocked || (limit != null && draft.size >= limit);
 
   const doSearch = useCallback(async (term: string) => {
     if (!term.trim()) { setResults([]); return; }
@@ -77,7 +80,7 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
       const next = new Map(prev);
       if (next.has(app.storeId)) {
         next.delete(app.storeId);
-      } else if (limit == null || next.size < limit) {
+      } else if (!addLocked && (limit == null || next.size < limit)) {
         next.set(app.storeId, {
           storeId: app.storeId,
           name: app.name,
@@ -120,7 +123,7 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
           <div>
             <div className="flex items-center gap-2 mb-2">
               <p className="text-xs font-semibold text-gray-400 light:text-gray-600">Added competitors</p>
-              {limit != null && (
+              {limit != null && !addLocked && (
                 <span className={`text-[10px] font-semibold tabular-nums rounded-full px-1.5 py-px ${
                   atLimit
                     ? "bg-amber-500/10 text-amber-400 light:text-amber-700"
@@ -163,10 +166,12 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
             <div className="flex items-start gap-2 rounded-lg bg-amber-500/[0.08] ring-1 ring-amber-500/20 px-3 py-2.5 text-xs text-amber-200 light:text-amber-800">
               <LockClosedIcon className="size-3.5 shrink-0 mt-px" />
               <p>
-                {limit === 1
+                {addLocked
+                  ? "Adding competitors is a Pro feature. Upgrade to compare your app against 5 to 8 competitors."
+                  : limit === 1
                   ? `The ${PLAN_BADGE[planSlug].label} plan includes 1 competitor. Remove it to pick a different app, or upgrade to compare 5 to 8 competitors.`
                   : `You've reached your ${PLAN_BADGE[planSlug].label} plan's limit of ${limit} competitors. Remove one to pick a different app${planSlug === "pro" ? ", or upgrade to Pro+ for 8" : ""}.`}
-                {limit === 1 || planSlug === "pro" ? (
+                {addLocked || limit === 1 || planSlug === "pro" ? (
                   <>
                     {" "}
                     <Link href="/dashboard/subscription" className="font-semibold underline underline-offset-2 hover:no-underline">
@@ -229,7 +234,7 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
                     key={app.storeId}
                     onClick={() => toggle(app)}
                     disabled={blocked}
-                    title={blocked ? `Your plan allows ${limit} competitor${limit === 1 ? "" : "s"} per app` : undefined}
+                    title={blocked ? (addLocked ? "Adding competitors requires the Pro plan" : `Your plan allows ${limit} competitor${limit === 1 ? "" : "s"} per app`) : undefined}
                     className={`flex items-center gap-3 p-3 rounded-xl ring-1 text-left transition-all ${
                       added
                         ? "bg-indigo-500/10 ring-indigo-500/40"

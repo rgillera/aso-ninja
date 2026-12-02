@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { PencilSquareIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { LockClosedIcon, PencilSquareIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import type { ActiveApp } from "@/features/dashboard/ActiveAppContext";
 import type { CompetitorApp } from "@/features/aso/keywords/research/ManageCompetitorsModal";
 import { ManageCompetitorsModal } from "@/features/aso/keywords/research/ManageCompetitorsModal";
@@ -38,6 +39,8 @@ export function CompetitorsStrip({
   activeApp, competitors, onCompetitorsChange, className = "mx-6 mt-4", showColors = true,
 }: Props) {
   const [showCompetitorModal, setShowCompetitorModal] = useState(false);
+  // Free can't add competitors; the modal still opens to explain why.
+  const addLocked = usePlanSlug() === "free";
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
@@ -51,7 +54,7 @@ export function CompetitorsStrip({
         className="flex items-center gap-1.5 rounded-lg border border-dashed border-white/[0.14] light:border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-400 light:text-gray-600 hover:text-white light:hover:text-gray-900 hover:border-white/[0.3] light:hover:border-gray-400 transition-colors"
       >
         {competitors.length === 0
-          ? <><PlusIcon className="size-3.5" />Add competitors</>
+          ? <>{addLocked ? <LockClosedIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}Add competitors</>
           : <><PencilSquareIcon className="size-3.5" />Edit competitors</>}
       </button>
 
