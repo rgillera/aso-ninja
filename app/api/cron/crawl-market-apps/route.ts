@@ -5,16 +5,22 @@ import { fetchAndroidTopCharts } from "@/libs/store/googleplay";
 import { IOS_CATEGORIES, ANDROID_CATEGORIES } from "@/libs/categories";
 import type { ChartApp } from "@/libs/contracts";
 
-// Hobby tier caps functions at 60s. Single-country (US) x every category x
-// every chart type x both stores is ~196 combos — most runs should clear
-// that in one shot, but it's still time-boxed and resumable via a persisted
-// cursor in case a slow day doesn't finish, rather than assuming it always will.
-// (Was multi-country at one point — same app shows up in most countries'
-// charts anyway, so that traded a lot of crawl time for a thin regional long
-// tail. Bumping CRAWL_COUNTRIES back up is the one-line way to revisit that.)
+// Each country is ~199 combos (every category x chart type x both stores).
+// With CONCURRENCY workers a run clears roughly one country's worth inside
+// the time budget, so the cron runs every 3 hours (vercel.json) and the
+// persisted cursor carries the cycle across runs: ~1 full cycle per day.
+//
+// English-language stores only: the same app shows up in many countries'
+// charts, and each upsert overwrites name/genre with that store's locale, so
+// a DE or JP store would flip English names to translated ones. A test crawl
+// of GB on top of US added ~36% new apps, so the regional long tail is real.
+// Adding a country shifts the cursor once (see buildCombos) — harmless.
 export const maxDuration = 60;
 const TIME_BUDGET_MS = 45_000; // leaves ~15s buffer under the 60s hard cap
-const CRAWL_COUNTRIES = ["US"];
+const CRAWL_COUNTRIES = ["US", "GB", "CA", "AU", "IN", "SG"];
+// Combos fetched at once. Kept modest so Apple's lookup API and Play don't
+// start throttling (itunesFetch already backs off on 429/503).
+const CONCURRENCY = 6;
 
 const IOS_CHARTS = ["free", "paid", "grossing", "new"] as const;
 const ANDROID_CHARTS = ["free", "paid", "grossing"] as const;
@@ -110,20 +116,29 @@ export async function GET(req: Request) {
   let processed = 0;
   let failures = 0;
   let rowsUpserted = 0;
+  const failed: string[] = [];
+  const label = (c: Combo) => `${c.store}/${c.chart}/${c.category ?? "all"}`;
 
-  while (processed < maxCombos && processed < combos.length && Date.now() - start < TIME_BUDGET_MS) {
-    const combo = combos[(startCursor + processed) % combos.length];
-    processed++;
+  // Each combo is mostly waiting on Apple/Google, so a few run at once.
+  // Workers claim combos strictly in cursor order and only stop claiming at
+  // the time budget (in-flight ones still finish), so everything before the
+  // new cursor has been attempted and nothing is skipped.
+  async function worker() {
+    while (processed < maxCombos && processed < combos.length && Date.now() - start < TIME_BUDGET_MS) {
+      const combo = combos[(startCursor + processed) % combos.length];
+      processed++;
 
-    const apps = await fetchCombo(combo);
-    if (!apps) { failures++; continue; }
-    if (apps.length === 0) continue;
+      const apps = await fetchCombo(combo);
+      if (!apps) { failures++; failed.push(label(combo)); continue; }
+      if (apps.length === 0) continue;
 
-    const { error } = await supabase
-      .from("market_apps")
-      .upsert(apps.map((a) => toRow(a, combo)), { onConflict: "store,store_id" });
-    if (error) failures++; else rowsUpserted += apps.length;
+      const { error } = await supabase
+        .from("market_apps")
+        .upsert(apps.map((a) => toRow(a, combo)), { onConflict: "store,store_id" });
+      if (error) { failures++; failed.push(`${label(combo)} (db: ${error.message})`); } else rowsUpserted += apps.length;
+    }
   }
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
   const newCursor = (startCursor + processed) % combos.length;
   await supabase.from("market_crawl_state").update({ cursor: newCursor, updated_at: new Date().toISOString() }).eq("id", 1);
@@ -132,6 +147,7 @@ export async function GET(req: Request) {
     processed,
     failures,
     rowsUpserted,
+    failed,
     cursor: { from: startCursor, to: newCursor, totalCombos: combos.length },
   });
 }
