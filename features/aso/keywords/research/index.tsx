@@ -127,6 +127,7 @@ export default function KeywordResearchPage() {
   const [pendingAdds, setPendingAdds] = useState(0);
   const [rateLimited, setRateLimited] = useState(false);
   const [relevancyLimitReached, setRelevancyLimitReached] = useState(false);
+  const [relevancyLimitDismissed, setRelevancyLimitDismissed] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const { setGuardMessage } = useNavigationGuard();
   useEffect(() => {
@@ -611,6 +612,12 @@ export default function KeywordResearchPage() {
   // the keyword lands in the table.
   const trackedTerms = new Set(keywords.map((k) => k.keyword.toLowerCase()));
 
+  // Rows KeywordTable renders as the amber "Limit" badge (scored after the
+  // pool ran out). The metrics flag alone only fires on a fresh add, so on a
+  // plain page load the badges showed with nothing explaining them.
+  const hasPoolLimitedRows = planSlug !== "free" && keywords.some((k) => !k.loading && !k.aiDown && k.opportunity === null);
+  const showRelevancyLimit = (relevancyLimitReached || hasPoolLimitedRows) && !relevancyLimitDismissed;
+
   if (!activeApp) {
     return <NoAppSelected />;
   }
@@ -639,7 +646,7 @@ export default function KeywordResearchPage() {
         </div>
       )}
 
-      {relevancyLimitReached && (
+      {showRelevancyLimit && (
         <div className="flex items-center gap-2 px-4 py-2.5 bg-indigo-500/10 border-b border-indigo-500/20 text-indigo-300 light:text-indigo-600 text-xs">
           <ExclamationTriangleIcon className="size-4 shrink-0" />
           <span className="flex-1">
@@ -670,7 +677,7 @@ export default function KeywordResearchPage() {
               </>
             )}
           </span>
-          <button onClick={() => setRelevancyLimitReached(false)} className="shrink-0 hover:text-indigo-200">
+          <button onClick={() => setRelevancyLimitDismissed(true)} className="shrink-0 hover:text-indigo-200">
             <XMarkIcon className="size-4" />
           </button>
         </div>

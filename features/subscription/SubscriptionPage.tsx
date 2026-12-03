@@ -363,6 +363,10 @@ export default function SubscriptionPage({
                     {usage.keyword_limit !== null && (
                       <UsageBar onColor={tone !== "default"} label="Keywords" used={usage.keyword_count} limit={usage.keyword_limit} frozen={usage.keyword_frozen_count} />
                     )}
+                    {/* The trial scores a smaller pool than paid Pro (get_effective_plan), so say what upgrading unlocks. */}
+                    {isTrialPlan && usage.relevancy_limit !== null && (
+                      <UsageBar onColor={tone !== "default"} label="Relevancy & opportunity" used={usage.relevancy_scored_count} limit={usage.relevancy_limit} frozen={usage.relevancy_frozen_count} hint="1,000 keywords when you upgrade to Pro" />
+                    )}
                     {usage.app_limit !== null && (
                       <UsageBar onColor={tone !== "default"} label="Apps" used={usage.app_count} limit={usage.app_limit} frozen={usage.app_frozen_count} />
                     )}
