@@ -5,20 +5,43 @@ import type Stripe from "stripe";
 // buyer; the Stripe webhook turns the payment into an account and plan.
 export type BundlePlan = "pro" | "pro_plus";
 
+// An offer is what a link sells: the plan it grants and the price. Several
+// offers can grant the same plan, like a discounted Pro+ for a buyer who
+// needs a lower price on the call. Offer keys go into link tokens, so keep
+// existing keys as they are.
+export type BundleOffer = BundlePlan | "pro_plus_discount";
+
 // name and description are what the buyer sees at checkout and on the
 // receipt; changing them here renames the Stripe product on the next link.
-export const BUNDLES: Record<BundlePlan, { label: string; name: string; description: string; amountCents: number }> = {
+// label names the plan to the buyer (email subject and body); tag marks a
+// variant on the admin button only. listCents is the usual price, shown
+// beside a discounted one in the email.
+export const BUNDLES: Record<
+  BundleOffer,
+  { plan: BundlePlan; label: string; tag?: string; name: string; description: string; amountCents: number; listCents?: number }
+> = {
   pro: {
+    plan: "pro",
     label: "Pro",
     name: "AppASO Pro Annual + Growth Strategy",
     description: "12 months of AppASO Pro, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
     amountCents: 49000,
   },
   pro_plus: {
+    plan: "pro_plus",
     label: "Pro+",
     name: "AppASO Pro+ Annual + Growth Strategy",
     description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
     amountCents: 149000,
+  },
+  pro_plus_discount: {
+    plan: "pro_plus",
+    label: "Pro+",
+    tag: "Discounted",
+    name: "AppASO Pro+ Annual + Growth Strategy",
+    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    amountCents: 89000,
+    listCents: 149000,
   },
 };
 
@@ -26,12 +49,17 @@ export function isBundlePlan(value: unknown): value is BundlePlan {
   return value === "pro" || value === "pro_plus";
 }
 
-// The Stripe price for a bundle, found by lookup key or made the first time
+export function isBundleOffer(value: unknown): value is BundleOffer {
+  return typeof value === "string" && Object.hasOwn(BUNDLES, value);
+}
+
+// The Stripe price for a bundle offer, found by lookup key or made the first time
 // it's needed, so neither test nor live mode needs setting up by hand. The
 // amount is part of the key: changing it in BUNDLES makes a new price
 // instead of changing what earlier links charge.
-export async function bundlePriceId(stripe: Stripe, plan: BundlePlan): Promise<string> {
-  const bundle = BUNDLES[plan];
+export async function bundlePriceId(stripe: Stripe, offer: BundleOffer): Promise<string> {
+  const bundle = BUNDLES[offer];
+  const plan = bundle.plan;
   const lookupKey = `bundle_${plan}_${bundle.amountCents}`;
   const found = await stripe.prices.list({ lookup_keys: [lookupKey], active: true, limit: 1, expand: ["data.product"] });
   const existing = found.data[0];

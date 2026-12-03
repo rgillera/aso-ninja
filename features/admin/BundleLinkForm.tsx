@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { createBundleLinkAction } from "@/features/admin/actions";
 import { CopyField } from "@/features/admin/CopyField";
-import { BUNDLES, type BundlePlan } from "@/libs/stripe/bundles";
+import { BUNDLES, type BundleOffer } from "@/libs/stripe/bundles";
 import { bundleEmailBody, bundleEmailSubject } from "@/features/admin/bundleEmail";
 
 const DURATIONS = [
@@ -23,16 +23,16 @@ export function BundleLinkForm() {
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [duration, setDuration] = useState<Duration>("24h");
-  const [result, setResult] = useState<{ plan: BundlePlan; url: string; expiresAt: string; email: string; firstName: string; duration: Duration } | null>(null);
+  const [result, setResult] = useState<{ offer: BundleOffer; url: string; expiresAt: string; email: string; firstName: string; duration: Duration } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function generate(plan: BundlePlan) {
+  function generate(offer: BundleOffer) {
     setError(null);
     setResult(null);
     startTransition(async () => {
-      const res = await createBundleLinkAction(plan, email, duration);
-      if (res.ok) setResult({ plan, url: res.url, expiresAt: res.expiresAt, email: email.trim().toLowerCase(), firstName, duration });
+      const res = await createBundleLinkAction(offer, email, duration);
+      if (res.ok) setResult({ offer, url: res.url, expiresAt: res.expiresAt, email: email.trim().toLowerCase(), firstName, duration });
       else setError(res.error);
     });
   }
@@ -90,15 +90,15 @@ export function BundleLinkForm() {
         </div>
 
         <div className="mt-4 flex flex-wrap gap-3">
-          {(Object.keys(BUNDLES) as BundlePlan[]).map((plan) => (
+          {(Object.keys(BUNDLES) as BundleOffer[]).map((offer) => (
             <button
-              key={plan}
+              key={offer}
               type="button"
               disabled={pending}
-              onClick={() => generate(plan)}
+              onClick={() => generate(offer)}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {BUNDLES[plan].label} link · {price(BUNDLES[plan].amountCents)}
+              {BUNDLES[offer].label}{BUNDLES[offer].tag ? ` ${BUNDLES[offer].tag.toLowerCase()}` : ""} link · {price(BUNDLES[offer].amountCents)}
             </button>
           ))}
         </div>
@@ -109,10 +109,10 @@ export function BundleLinkForm() {
       {result && (
         <div className="space-y-5">
           <CopyField
-            label={`${BUNDLES[result.plan].label} bundle, ${price(BUNDLES[result.plan].amountCents)}${result.email ? ` for ${result.email}` : ""}, valid until ${expires} PH time`}
+            label={`${BUNDLES[result.offer].label}${BUNDLES[result.offer].tag ? ` ${BUNDLES[result.offer].tag!.toLowerCase()}` : ""} bundle, ${price(BUNDLES[result.offer].amountCents)}${result.email ? ` for ${result.email}` : ""}, valid until ${expires} PH time`}
             value={result.url}
           />
-          <CopyField label="Email subject" value={bundleEmailSubject(result.plan)} />
+          <CopyField label="Email subject" value={bundleEmailSubject(result.offer)} />
           <CopyField label="Email" value={bundleEmailBody(result)} multiline />
         </div>
       )}

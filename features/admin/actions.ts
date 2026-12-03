@@ -14,7 +14,7 @@ import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import { persistIpadRank } from "@/libs/store/ipad-only";
 import { fetchAllRows } from "@/libs/supabase/fetch-all";
 import { playLang } from "@/libs/store/play-language";
-import { isBundlePlan } from "@/libs/stripe/bundles";
+import { isBundleOffer } from "@/libs/stripe/bundles";
 import { BUNDLE_LINK_DURATIONS, createBundleLinkToken, type BundleLinkDuration } from "@/libs/stripe/bundle-link";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -579,16 +579,16 @@ export async function saveQuickAuditFollowupAction(id: string, followupSelected:
 // With an email, checkout is locked to it, so the plan lands on the account
 // the buyer was told about. Nothing is made in Stripe until it's opened.
 export async function createBundleLinkAction(
-  plan: string,
+  offer: string,
   email: string,
   duration: string
 ): Promise<{ ok: true; url: string; expiresAt: string } | { ok: false; error: string }> {
   await requireSuperAdmin();
-  if (!isBundlePlan(plan)) return { ok: false, error: "Unknown plan." };
+  if (!isBundleOffer(offer)) return { ok: false, error: "Unknown bundle." };
   if (!(duration in BUNDLE_LINK_DURATIONS)) return { ok: false, error: "Unknown link length." };
   const buyerEmail = email.trim().toLowerCase();
   if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) return { ok: false, error: "That email doesn't look right." };
 
-  const { token, expiresAt } = createBundleLinkToken(plan, buyerEmail, duration as BundleLinkDuration);
+  const { token, expiresAt } = createBundleLinkToken(offer, buyerEmail, duration as BundleLinkDuration);
   return { ok: true, url: `${process.env.NEXT_PUBLIC_SITE_URL}/buy/${token}`, expiresAt: new Date(expiresAt * 1000).toISOString() };
 }

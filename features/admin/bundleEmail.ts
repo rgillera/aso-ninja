@@ -1,5 +1,5 @@
 import { PLANS } from "@/features/subscription/plans";
-import { BUNDLES, type BundlePlan } from "@/libs/stripe/bundles";
+import { BUNDLES, type BundleOffer, type BundlePlan } from "@/libs/stripe/bundles";
 
 // The follow-up email for a bundle link, made on Admin → Bundle Links and
 // pasted into the user's own email. Edit the wording here. Prices come from
@@ -14,8 +14,8 @@ function dollars(cents: number) {
   return `$${(cents / 100).toLocaleString("en-US")}`;
 }
 
-export function bundleEmailSubject(plan: BundlePlan): string {
-  return `Your AppASO ${BUNDLES[plan].label} Annual + Growth Strategy link`;
+export function bundleEmailSubject(offer: BundleOffer): string {
+  return `Your AppASO ${BUNDLES[offer].label} Annual + Growth Strategy link`;
 }
 
 // Deadline in words: "for 24 hours", or for 7 days the date it ends. A
@@ -27,8 +27,9 @@ function linkLasts(duration: "24h" | "7d", expiresAt: string): string {
   return `for 7 days, until ${day}`;
 }
 
-export function bundleEmailBody({ plan, url, firstName, email, duration, expiresAt }: { plan: BundlePlan; url: string; firstName: string; email: string; duration: "24h" | "7d"; expiresAt: string }): string {
-  const bundle = BUNDLES[plan];
+export function bundleEmailBody({ offer, url, firstName, email, duration, expiresAt }: { offer: BundleOffer; url: string; firstName: string; email: string; duration: "24h" | "7d"; expiresAt: string }): string {
+  const bundle = BUNDLES[offer];
+  const plan = bundle.plan;
   const monthly = PLANS.find((p) => p.id === plan)?.priceMonthlyCents ?? 0;
   const yearValue = dollars(monthly * 12);
   const name = firstName.trim();
@@ -51,7 +52,7 @@ Growth strategy, with me as your specialist:
 - 1 strategy call within 7 days. I'll send you a booking link so you pick the date and time.
 - Then 1 month of support, where I show you exactly what to fix and how to grow.
 
-It's ${dollars(bundle.amountCents)}, one payment. No subscription, nothing renews.
+It's ${dollars(bundle.amountCents)}${bundle.listCents ? ` instead of ${dollars(bundle.listCents)}` : ""}, one payment. No subscription, nothing renews.
 
 Here's your link: ${url}
 
