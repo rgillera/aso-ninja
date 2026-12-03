@@ -15,23 +15,27 @@ export type BundleOffer = BundlePlan | "pro_plus_discount";
 // receipt; changing them here renames the Stripe product on the next link.
 // label names the plan to the buyer (email subject and body); tag marks a
 // variant on the admin button only. listCents is the usual price, shown
-// beside a discounted one in the email.
+// beside a discounted one in the email. hidden takes an offer off the admin
+// page while links already sent for it keep working.
 export const BUNDLES: Record<
   BundleOffer,
-  { plan: BundlePlan; label: string; tag?: string; name: string; description: string; amountCents: number; listCents?: number }
+  { plan: BundlePlan; label: string; tag?: string; hidden?: boolean; name: string; description: string; amountCents: number; listCents?: number }
 > = {
   pro: {
     plan: "pro",
     label: "Pro",
     name: "AppASO Pro Annual + Growth Strategy",
-    description: "12 months of AppASO Pro, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    description: "12 months of AppASO Pro, plus a full review of your app, a 1:1 strategy call within 7 days, a 1-page action plan 2 days after it, and 1 month of support from your growth specialist.",
     amountCents: 49000,
   },
+  // Replaced on calls by pro_plus_discount (2026-12-03): $1,490 is the
+  // public yearly Pro+ price, so this bundle only added the specialist.
   pro_plus: {
     plan: "pro_plus",
     label: "Pro+",
+    hidden: true,
     name: "AppASO Pro+ Annual + Growth Strategy",
-    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, a 1-page action plan 2 days after it, and 1 month of support from your growth specialist.",
     amountCents: 149000,
   },
   pro_plus_discount: {
@@ -39,7 +43,7 @@ export const BUNDLES: Record<
     label: "Pro+",
     tag: "Discounted",
     name: "AppASO Pro+ Annual + Growth Strategy",
-    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, a 1-page action plan 2 days after it, and 1 month of support from your growth specialist.",
     amountCents: 89000,
     listCents: 149000,
   },

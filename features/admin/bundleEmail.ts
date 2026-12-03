@@ -14,8 +14,10 @@ function dollars(cents: number) {
   return `$${(cents / 100).toLocaleString("en-US")}`;
 }
 
+// Subject and body follow the call one-pager: a year of the plan, the
+// specialist free, the price, then what happens after paying.
 export function bundleEmailSubject(offer: BundleOffer): string {
-  return `Your AppASO ${BUNDLES[offer].label} Annual + Growth Strategy link`;
+  return `A year of AppASO ${BUNDLES[offer].label}, with your growth specialist free`;
 }
 
 // Deadline in words: "for 24 hours", or for 7 days the date it ends. A
@@ -29,10 +31,16 @@ function linkLasts(duration: "24h" | "7d", expiresAt: string): string {
 
 export function bundleEmailBody({ offer, url, firstName, email, duration, expiresAt }: { offer: BundleOffer; url: string; firstName: string; email: string; duration: "24h" | "7d"; expiresAt: string }): string {
   const bundle = BUNDLES[offer];
-  const plan = bundle.plan;
-  const monthly = PLANS.find((p) => p.id === plan)?.priceMonthlyCents ?? 0;
-  const yearValue = dollars(monthly * 12);
+  const plan = PLANS.find((p) => p.id === bundle.plan);
+  const yearValue = dollars((plan?.priceMonthlyCents ?? 0) * 12);
+  const yearly = plan?.priceYearlyCents ?? 0;
   const name = firstName.trim();
+
+  // Against the public yearly price: below it is "$X off yearly Pro+", at it
+  // the plan costs what it always does. Either way the help costs nothing.
+  const priceLine = bundle.amountCents < yearly
+    ? `It's ${dollars(bundle.amountCents)} instead of ${dollars(yearly)}: ${dollars(yearly - bundle.amountCents)} off yearly ${bundle.label}, and the expert help is on us.`
+    : `It's ${dollars(bundle.amountCents)}, the price of yearly ${bundle.label}, and the expert help is on us.`;
 
   const account = email
     ? `Pay with ${email} and your account is ready right away: you'll get an email to set your password and log in. Already have an AppASO account with that email? It goes straight onto it.`
@@ -42,17 +50,24 @@ export function bundleEmailBody({ offer, url, firstName, email, duration, expire
 
 Thanks for your time today and for walking me through your app.
 
-As we discussed, here's your AppASO ${bundle.label} Annual + Growth Strategy:
+As promised, here's your offer: a year of AppASO ${bundle.label}, with me as your growth specialist, free.
 
-12 months of AppASO ${bundle.label} (${yearValue} value): ${HIGHLIGHTS[plan]}.
+${priceLine} One payment. Nothing renews.
 
-Growth strategy, with me as your specialist:
-- I'll be the one assigned to your account.
-- After you purchase, I review your app from store listing to purchase: your ASO and your funnel.
-- 1 strategy call within 7 days. I'll send you a booking link so you pick the date and time.
-- Then 1 month of support, where I show you exactly what to fix and how to grow.
+12 months of AppASO ${bundle.label} (${yearValue} value): ${HIGHLIGHTS[bundle.plan]}.
 
-It's ${dollars(bundle.amountCents)}${bundle.listCents ? ` instead of ${dollars(bundle.listCents)}` : ""}, one payment. No subscription, nothing renews.
+Growth strategy with me, free:
+- A full review of your app, from store listing to purchase: your ASO and your funnel.
+- A 1:1 strategy call within 7 days. I'll send you a booking link so you pick the date and time.
+- A 1-page action plan, 2 days after the call.
+- 1 month of support while you put it into practice. You make the changes; I guide you.
+
+What happens next:
+- Today: you pay once.
+- Right after: I start reviewing your app.
+- Within 7 days: our strategy call.
+- 2 days after the call: your action plan.
+- The month after: you fix and grow, with my support.
 
 Here's your link: ${url}
 

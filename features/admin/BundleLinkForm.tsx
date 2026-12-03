@@ -90,7 +90,7 @@ export function BundleLinkForm() {
         </div>
 
         <div className="mt-4 flex flex-wrap gap-3">
-          {(Object.keys(BUNDLES) as BundleOffer[]).map((offer) => (
+          {(Object.keys(BUNDLES) as BundleOffer[]).filter((offer) => !BUNDLES[offer].hidden).map((offer) => (
             <button
               key={offer}
               type="button"
