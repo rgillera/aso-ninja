@@ -29,8 +29,8 @@ export const PLANS: Plan[] = [
     badge: "Always free",
     features: [
       "1 workspace, 1 seat",
-      "2 apps or countries (iOS & Android)",
       "100 tracked keywords",
+      "2 apps or countries (iOS & Android)",
       "Metadata editor",
       "Keyword translations",
     ],
@@ -58,7 +58,7 @@ export const PLANS: Plan[] = [
     badge: null,
     features: [
       "Includes all in Free plan, plus:",
-      "1,000 Keywords",
+      "1,000 tracked keywords",
       "Relevancy & opportunity scoring",
       "1 workspace, 3 seats",
       "5 competitors per app",
@@ -84,7 +84,7 @@ export const PLANS: Plan[] = [
     badge: null,
     features: [
       "Includes all in Pro plan, plus:",
-      "5,000 Keywords",
+      "5,000 tracked keywords",
       "4 workspaces, 6 seats each",
       "Ranked keywords",
       "Keyword simulator",

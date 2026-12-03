@@ -352,7 +352,7 @@ export default function SubscriptionPage({
                   {plan.features.map((f) => (
                     <li key={f} className="flex items-start gap-2.5">
                       <CheckIcon className={`size-4 shrink-0 mt-0.5 ${c.check}`} aria-hidden="true" />
-                      <span className={`text-xs ${c.feature}`}>{f}</span>
+                      <span className={`text-xs ${c.feature}`}><PlanFeature text={f} /></span>
                     </li>
                   ))}
                 </ul>
@@ -414,4 +414,14 @@ export default function SubscriptionPage({
       </div>
     </main>
   );
+}
+
+// The keyword allowance is the main thing that changes between plans, so its
+// number ("1,000" or "Custom") is bold on every card. Nothing else is.
+const KEYWORD_COUNT = /^([\d,]+|Custom)(?= (?:number of |tracked )?keywords$)/;
+
+function PlanFeature({ text }: { text: string }) {
+  const match = KEYWORD_COUNT.exec(text);
+  if (!match) return text;
+  return <><span className="font-semibold">{match[1]}</span>{text.slice(match[1].length)}</>;
 }
