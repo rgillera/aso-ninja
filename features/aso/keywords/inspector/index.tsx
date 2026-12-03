@@ -44,6 +44,7 @@ import type { AppEstimate } from "@/libs/contracts";
 import type { CompetitorApp } from "@/features/aso/keywords/research/ManageCompetitorsModal";
 import { formatDownloads, formatRevenue } from "@/libs/store/estimateFormat";
 import { CardHeader } from "@/features/dashboard/CardHeader";
+import { AppHeader } from "@/features/aso/AppHeader";
 
 type Store = "ios" | "android";
 
@@ -567,12 +568,9 @@ function ResultRow({
   );
 }
 
-// Below Pro: the lock card over a blurred, made-up result, so it's clear
-// what the page does before upgrading. The numbers are decoration only.
-// Docked in Keyword Research's side pane, just the card, the same as the
-// Long Tail tab's lock.
-function InspectorLockedPreview({ docked = false }: { docked?: boolean }) {
-  const lockCard = (
+// Below Pro: just the lock card, the same as the other locked pages.
+function InspectorLockedPreview() {
+  return (
     <FeatureLocked
       minPlan="pro"
       icon={DocumentMagnifyingGlassIcon}
@@ -584,41 +582,6 @@ function InspectorLockedPreview({ docked = false }: { docked?: boolean }) {
         "Where your app ranks for it today",
       ]}
     />
-  );
-  if (docked) return lockCard;
-  return (
-    <div className="relative flex-1 overflow-hidden">
-      <div aria-hidden="true" className="pointer-events-none select-none px-4 @lg:px-6 py-6 space-y-6 blur-[6px] opacity-60">
-        <div className="h-[60px] rounded-2xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07]" />
-        <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
-          <StatCard label="Volume" hint="">
-            <span className="text-2xl font-semibold text-white light:text-gray-900">58</span>
-            <ScoreBar value={58} className="bg-indigo-500/70" />
-          </StatCard>
-          <StatCard label="Difficulty" hint="">
-            <span className="text-2xl font-semibold text-white light:text-gray-900">34</span>
-            <ScoreBar value={34} className="bg-emerald-500/70" />
-          </StatCard>
-          <StatCard label="Est. daily searches" hint="">
-            <span className="text-2xl font-semibold text-white light:text-gray-900">~3.1K</span>
-          </StatCard>
-          <StatCard label="Results" hint="">
-            <span className="text-2xl font-semibold text-white light:text-gray-900">186</span>
-          </StatCard>
-        </div>
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] p-3">
-              <div className="size-10 rounded-xl bg-white/[0.08] light:bg-black/[0.06]" />
-              <div className="h-3 w-40 rounded bg-white/[0.08] light:bg-black/[0.08]" />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="absolute inset-x-0 top-0">
-        {lockCard}
-      </div>
-    </div>
   );
 }
 
@@ -1323,8 +1286,10 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
   if (locked) {
     return (
       <div className="@container h-full flex flex-col overflow-hidden bg-[#0e0e10] light:bg-[#f7f7f8]">
-        {header}
-        <InspectorLockedPreview docked={docked} />
+        {/* Locked, the shared app header like the other locked pages. Docked,
+            Keyword Research's pane already has its own tab bar. */}
+        {!dock && <AppHeader app={activeApp ?? null} title="Keyword Inspector" />}
+        <InspectorLockedPreview />
       </div>
     );
   }
