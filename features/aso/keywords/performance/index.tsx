@@ -15,6 +15,7 @@ import { FeatureLocked } from "@/features/subscription/FeatureLocked";
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import { usePersistedOpen } from "@/features/dashboard/usePersistedOpen";
 import { PerformanceTable } from "./PerformanceTable";
+import { RelevancyLimitBanner, useRelevancyPoolExhausted } from "@/features/aso/keywords/RelevancyLimitBanner";
 import { CompetitorsStrip } from "./CompetitorsStrip";
 import { exportPerformanceReport } from "./exportReport";
 import { VisibilityScoreChart, LockedVisibilityPreview, type ChartApp } from "./VisibilityScoreChart";
@@ -70,6 +71,10 @@ export default function KeywordPerformancePage() {
   // Free doesn't get the Search Visibility chart at all (not even its own line).
   const visibilityLocked = planSlug === "free";
   const [keywords, setKeywords] = useState<PerformanceKeyword[]>([]);
+  // No Relevancy/Opportunity columns here, so no "Limit" badges to go by:
+  // ask the usage instead, so a used-up pool is explained on this page too.
+  const relevancyPoolExhausted = useRelevancyPoolExhausted(workspaceId);
+  const [relevancyLimitDismissed, setRelevancyLimitDismissed] = useState(false);
   const [competitors, setCompetitors] = useState<CompetitorApp[]>([]);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [translateToggle, setTranslateToggle] = useState(false);
@@ -757,6 +762,10 @@ export default function KeywordPerformancePage() {
             <XMarkIcon className="size-4" />
           </button>
         </div>
+      )}
+
+      {relevancyPoolExhausted && !relevancyLimitDismissed && (
+        <RelevancyLimitBanner onDismiss={() => setRelevancyLimitDismissed(true)} />
       )}
 
       {exportNotice && (
