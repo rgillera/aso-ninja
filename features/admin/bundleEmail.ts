@@ -59,14 +59,12 @@ ${priceLine} One payment. Nothing renews.
 Growth strategy with me, free:
 - A full review of your app, from store listing to purchase: your ASO and your funnel.
 - A 1:1 strategy call within 7 days. I'll send you a booking link so you pick the date and time.
-- A 1-page action plan, 2 days after the call.
 - 1 month of support while you put it into practice. You make the changes; I guide you.
 
 What happens next:
 - Today: you pay once.
 - Right after: I start reviewing your app.
 - Within 7 days: our strategy call.
-- 2 days after the call: your action plan.
 - The month after: you fix and grow, with my support.
 
 Here's your link: ${url}

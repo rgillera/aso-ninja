@@ -2,6 +2,7 @@ import { createRealUserClient } from "@/libs/supabase/server";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
 import { fetchAllRows } from "@/libs/supabase/fetch-all";
+import { CONTACT_EXPORT_BATCH_SIZE } from "@/features/admin/contactExportBatches";
 
 // CSV export of Android developer contacts (market_app_contacts, filled by
 // /api/cron/backfill-market-contacts). Route handlers don't run under
@@ -34,6 +35,47 @@ function toCsv(header: string[], rows: unknown[][]): string {
   return [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
+// Batch N is apps (N-1)*BATCH_SIZE+1 .. N*BATCH_SIZE, one row per app, in
+// fetched_at order so new contacts land in later batches and a downloaded
+// batch keeps its rows. Logged in contact_export_batches for the page's status.
+async function exportBatch(batch: number) {
+  const admin = createAdminClient();
+  const start = (batch - 1) * CONTACT_EXPORT_BATCH_SIZE;
+  const end = start + CONTACT_EXPORT_BATCH_SIZE - 1;
+
+  // PostgREST caps each response at 1000 rows, so page through the batch.
+  const rows: { email: string; market_apps: { name: string } }[] = [];
+  for (let from = start; from <= end; from += 1000) {
+    const { data, error } = await admin
+      .from("market_app_contacts")
+      .select("email, market_apps!inner(name)")
+      .not("email", "is", null)
+      .order("fetched_at")
+      .order("market_app_id")
+      .range(from, Math.min(from + 999, end));
+    if (error) return new Response(error.message, { status: 500 });
+    rows.push(...((data ?? []) as unknown as typeof rows));
+    if (!data || data.length < 1000) break;
+  }
+  if (rows.length === 0) return new Response("Batch is empty", { status: 404 });
+
+  const { error: logError } = await admin
+    .from("contact_export_batches")
+    .upsert({ batch, row_count: rows.length, exported_at: new Date().toISOString() }, { onConflict: "batch" });
+  if (logError) return new Response(logError.message, { status: 500 });
+
+  const csv = toCsv(["Name", "Email"], rows.map((r) => [r.market_apps.name, r.email]));
+  const from = start + 1;
+  const to = start + rows.length;
+  return new Response(csv, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="android-developer-contacts-${from}-${to}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 export async function GET(req: Request) {
   const supabase = await createRealUserClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -42,6 +84,12 @@ export async function GET(req: Request) {
   }
 
   const { searchParams } = new URL(req.url);
+  const batch = Number(searchParams.get("batch"));
+  if (searchParams.has("batch")) {
+    if (!Number.isInteger(batch) || batch < 1) return new Response("Bad batch", { status: 400 });
+    return exportBatch(batch);
+  }
+
   const genre = searchParams.get("genre") || null;
   const minRatings = Math.max(0, Number(searchParams.get("minRatings")) || 0);
   const perDeveloper = searchParams.get("group") !== "app";
