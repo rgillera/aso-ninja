@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   MagnifyingGlassIcon,
   UsersIcon,
@@ -110,7 +110,7 @@ function compareValues(a: AdminUserRow, b: AdminUserRow, key: SortKey): number {
 
 export default function AdminUsersPage({ users }: Props) {
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
+  const [pageState, setPage] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>("lastActiveAt");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [viewingAsId, setViewingAsId] = useState<string | null>(null);
@@ -168,9 +168,8 @@ export default function AdminUsersPage({ users }: Props) {
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
 
-  useEffect(() => {
-    if (page > totalPages - 1) setPage(0);
-  }, [totalPages, page]);
+  // Back to the first page when the list shrinks below the current one.
+  const page = pageState > totalPages - 1 ? 0 : pageState;
 
   const pageUsers = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
@@ -297,11 +296,11 @@ export default function AdminUsersPage({ users }: Props) {
                 <button onClick={() => setPage(0)} disabled={page === 0} className="p-1.5 rounded hover:bg-white/[0.06] light:hover:bg-black/[0.05] disabled:opacity-30 disabled:cursor-default transition-colors">
                   <ChevronDoubleLeftIcon className="size-3.5" />
                 </button>
-                <button onClick={() => setPage((p) => p - 1)} disabled={page === 0} className="p-1.5 rounded hover:bg-white/[0.06] light:hover:bg-black/[0.05] disabled:opacity-30 disabled:cursor-default transition-colors">
+                <button onClick={() => setPage(page - 1)} disabled={page === 0} className="p-1.5 rounded hover:bg-white/[0.06] light:hover:bg-black/[0.05] disabled:opacity-30 disabled:cursor-default transition-colors">
                   <ChevronLeftIcon className="size-3.5" />
                 </button>
                 <span className="px-2">{page + 1} / {totalPages}</span>
-                <button onClick={() => setPage((p) => p + 1)} disabled={page === totalPages - 1} className="p-1.5 rounded hover:bg-white/[0.06] light:hover:bg-black/[0.05] disabled:opacity-30 disabled:cursor-default transition-colors">
+                <button onClick={() => setPage(page + 1)} disabled={page === totalPages - 1} className="p-1.5 rounded hover:bg-white/[0.06] light:hover:bg-black/[0.05] disabled:opacity-30 disabled:cursor-default transition-colors">
                   <ChevronRightIcon className="size-3.5" />
                 </button>
                 <button onClick={() => setPage(totalPages - 1)} disabled={page === totalPages - 1} className="p-1.5 rounded hover:bg-white/[0.06] light:hover:bg-black/[0.05] disabled:opacity-30 disabled:cursor-default transition-colors">
