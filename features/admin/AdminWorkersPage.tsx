@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ServerStackIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
-import { computeStoreCapacity, STATUS_RANK, TARGET_USAGE, type CapacityStatus, type DemandRow, type StoreCapacity } from "@/features/admin/workerCapacity";
+import { ServerStackIcon, ArrowPathIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { computeCapacity, computeWorkerHealth, healthBand, HEALTH_ADD_BELOW, summaryCounts, isOnline, OFFLINE_AFTER_MS, STATUS_RANK, TARGET_USAGE, type CapacityStatus, type HealthBand, type WorkerHealth, type DemandRow, type StoreCapacity } from "@/features/admin/workerCapacity";
 
 // Data from worker/index.ts (worker_heartbeats.state) and the store_jobs
 // queue (supabase/migrations/20261205000001_store_worker_jobs.sql).
@@ -35,11 +35,16 @@ export type WorkerRow = {
     stopping?: boolean;
     memoryMb?: number;
     // User-search proxy (worker/proxy.ts); null when it's off on that worker.
-    proxy?: { served: number; busy: number; upstream403: number; errors: number; rejected: number; avgWaitMs: number | null; lastServedAt: string | null } | null;
+    proxy?: {
+      served: number; busy: number; upstream403: number; errors: number; rejected: number; avgWaitMs: number | null; lastServedAt: string | null;
+      byRoute?: Record<"search" | "lookup" | "page", { served: number; busy: number; upstream403: number }>;
+    } | null;
   };
 };
 
 export type JobSummaryRow = { run_date: string; store: "ios" | "android"; status: string; jobs: number };
+
+export type KindSummaryRow = { kind: string; store: "ios" | "android"; status: string; jobs: number };
 
 export type FailedJobRow = {
   id: number;
@@ -57,12 +62,11 @@ type Props = {
   summary: JobSummaryRow[];
   failed: FailedJobRow[];
   demand: DemandRow[];
+  kinds: KindSummaryRow[] | null;
   today: string;
   renderedAt: string;
 };
 
-// Heartbeat runs every 30s; three missed beats counts as offline.
-const OFFLINE_AFTER_MS = 90_000;
 const AUTO_REFRESH_MS = 30_000;
 
 const STORES = ["ios", "android"] as const;
@@ -86,18 +90,9 @@ function until(iso: string | null | undefined, now: number): string | null {
   return s < 60 ? `${s}s` : `${Math.round(s / 60)}m`;
 }
 
-function counts(summary: JobSummaryRow[], date: string, store: string) {
-  const c = { queued: 0, running: 0, done: 0, failed: 0, skipped: 0, total: 0 };
-  for (const r of summary) {
-    if (r.run_date !== date || r.store !== store) continue;
-    const n = Number(r.jobs);
-    if (r.status in c) c[r.status as keyof typeof c] += n;
-    c.total += n;
-  }
-  return c;
-}
+const counts = summaryCounts;
 
-export default function AdminWorkersPage({ workers, summary, failed, demand, today, renderedAt }: Props) {
+export default function AdminWorkersPage({ workers, summary, failed, demand, kinds, today, renderedAt }: Props) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   // Server render time, so "ago" labels match the data they describe.
@@ -109,25 +104,8 @@ export default function AdminWorkersPage({ workers, summary, failed, demand, tod
   }, [router]);
 
   const dates = [...new Set(summary.map((r) => r.run_date))].sort().reverse();
-  const onlineWorkers = workers.filter((w) => now - new Date(w.last_seen_at).getTime() < OFFLINE_AFTER_MS && !w.state?.stopping);
-  const onlineCount = onlineWorkers.length;
-
-  const yesterday = new Date(new Date(today + "T00:00:00Z").getTime() - 86_400_000).toISOString().split("T")[0];
-  const capacity = STORES.map((store) => {
-    const t = counts(summary, today, store);
-    const y = counts(summary, yesterday, store);
-    return computeStoreCapacity({
-      store,
-      demand: demand.find((d) => d.store === store),
-      onlineLanes: onlineWorkers.map((w) => {
-        const lane = w.state?.lanes?.[store];
-        return { avgJobMs: lane?.avgJobMs ?? null, busyMs: lane?.busyMs ?? 0, pausedMs: lane?.pausedMs ?? 0 };
-      }),
-      todayRemaining: t.queued + t.running,
-      yesterdayNotReached: y.queued + y.running + y.skipped,
-      now,
-    });
-  });
+  const onlineCount = workers.filter((w) => isOnline(w, now)).length;
+  const capacity = computeCapacity({ workers, summary, demand, today, now });
 
   return (
     <div className="p-6">
@@ -152,6 +130,8 @@ export default function AdminWorkersPage({ workers, summary, failed, demand, tod
             Refresh
           </button>
         </div>
+
+        <WorkerHealthPanel workers={workers} capacity={capacity} now={now} />
 
         <CapacityPanel capacity={capacity} onlineCount={onlineCount} now={now} />
 
@@ -184,6 +164,8 @@ export default function AdminWorkersPage({ workers, summary, failed, demand, tod
             );
           })}
         </div>
+
+        {kinds && <MarketJobsPanel kinds={kinds} />}
 
         {/* Workers */}
         <div className="rounded-2xl bg-[#141417] light:bg-white overflow-hidden shadow-lg shadow-black/20">
@@ -251,7 +233,7 @@ export default function AdminWorkersPage({ workers, summary, failed, demand, tod
 
                     <p className="mt-2 text-[11px] text-gray-500">
                       {st.proxy
-                        ? `User searches: ${st.proxy.served.toLocaleString()} served, ${st.proxy.busy.toLocaleString()} sent elsewhere (busy), ${st.proxy.upstream403} Apple 403s${st.proxy.avgWaitMs !== null ? `, avg wait ${(st.proxy.avgWaitMs / 1000).toFixed(1)}s` : ""}${st.proxy.lastServedAt ? `, last ${ago(st.proxy.lastServedAt, now)}` : ""}${st.proxy.rejected ? `, ${st.proxy.rejected} rejected` : ""}`
+                        ? `Apple requests for Vercel: ${st.proxy.served.toLocaleString()} served${st.proxy.byRoute ? ` (${st.proxy.byRoute.search.served} searches, ${st.proxy.byRoute.lookup.served} lookups, ${st.proxy.byRoute.page.served} pages)` : ""}, ${st.proxy.busy.toLocaleString()} sent elsewhere (busy), ${st.proxy.upstream403} Apple 403s${st.proxy.avgWaitMs !== null ? `, avg wait ${(st.proxy.avgWaitMs / 1000).toFixed(1)}s` : ""}${st.proxy.lastServedAt ? `, last ${ago(st.proxy.lastServedAt, now)}` : ""}${st.proxy.rejected ? `, ${st.proxy.rejected} rejected` : ""}`
                         : "User-search proxy off"}
                     </p>
                     <p className="mt-1 text-[11px] text-gray-500">
@@ -379,18 +361,22 @@ function CapacityPanel({ capacity, onlineCount, now }: { capacity: StoreCapacity
   const worst = capacity.reduce((a, b) => (STATUS_RANK[b.status] > STATUS_RANK[a.status] || (b.status === a.status && b.usage > a.usage) ? b : a));
   const add = Math.max(...capacity.map((c) => c.addWorkers));
   const style = STATUS_STYLE[worst.status];
+  const [open, setOpen] = useState(false);
 
   return (
     <div className={`rounded-2xl border ${style.box} bg-[#141417] light:bg-white p-5 shadow-lg shadow-black/20`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-white light:text-gray-900">Capacity</span>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-2 text-left">
+        <ChevronRightIcon className={`size-3.5 text-gray-500 transition-transform ${open ? "rotate-90" : ""}`} />
+        <span className="text-sm font-medium text-white light:text-gray-900">Capacity details</span>
         <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${style.badge}`}>{style.label}</span>
         {add > 0 && (
           <span className="rounded-md bg-red-500/10 px-1.5 py-0.5 text-[11px] font-medium text-red-400 light:text-red-700">
             +{add} worker{add === 1 ? "" : "s"} needed
           </span>
         )}
-      </div>
+        <span className="ml-auto text-xs text-gray-500">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (<>
       <p className="mt-1.5 text-sm text-gray-300 light:text-gray-700">{headline(worst, add, onlineCount)}</p>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -461,6 +447,86 @@ function CapacityPanel({ capacity, onlineCount, now }: { capacity: StoreCapacity
       <p className="mt-3 text-[11px] text-gray-500">
         Add a worker before usage passes the line at {Math.round(TARGET_USAGE * 100)}%. Speed is measured by each worker (estimate until it has run jobs). The daily queue resets at 00:00 UTC.
       </p>
+      </>)}
+    </div>
+  );
+}
+
+const HEALTH_STYLE: Record<HealthBand, { label: string; text: string; bar: string; badge: string }> = {
+  healthy: { label: "Healthy", text: "text-emerald-400 light:text-emerald-600", bar: "bg-emerald-500", badge: "bg-emerald-500/10 text-emerald-400 light:text-emerald-700" },
+  busy: { label: "Getting busy", text: "text-amber-400 light:text-amber-600", bar: "bg-amber-500", badge: "bg-amber-500/10 text-amber-400 light:text-amber-700" },
+  add: { label: "Add a worker", text: "text-red-400 light:text-red-600", bar: "bg-red-500", badge: "bg-red-500/10 text-red-400 light:text-red-700" },
+  offline: { label: "Offline", text: "text-gray-500", bar: "bg-gray-500", badge: "bg-red-500/10 text-red-400 light:text-red-700" },
+};
+
+function healthVerdict(healths: WorkerHealth[], add: number): { band: HealthBand; text: string } {
+  const online = healths.filter((h) => h.band !== "offline");
+  const offline = healths.length - online.length;
+  if (online.length === 0) return { band: "offline", text: "No worker is online. Check the droplets." };
+  const lowest = Math.min(...online.map((h) => h.health));
+  const band = add > 0 ? "add" : healthBand(lowest);
+  const offText = offline ? ` ${offline} offline.` : "";
+  if (band === "add") return { band, text: `Add ${Math.max(1, add)} worker${add > 1 ? "s" : ""}: lowest health is ${lowest}%.${offText}` };
+  if (band === "busy") return { band, text: `No new worker yet, but plan one: lowest health is ${lowest}% (add below ${HEALTH_ADD_BELOW}%).${offText}` };
+  return { band, text: `No new worker needed. Lowest health is ${lowest}%; add one below ${HEALTH_ADD_BELOW}%.${offText}` };
+}
+
+function WorkerHealthPanel({ workers, capacity, now }: { workers: WorkerRow[]; capacity: StoreCapacity[]; now: number }) {
+  const healths = workers.map((w) => computeWorkerHealth(w, capacity, now));
+  const add = Math.max(0, ...capacity.map((c) => c.addWorkers));
+  const verdict = healthVerdict(healths, add);
+
+  return (
+    <div className="rounded-2xl bg-[#141417] light:bg-white p-5 shadow-lg shadow-black/20">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium text-white light:text-gray-900">Worker health</span>
+        <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${HEALTH_STYLE[verdict.band].badge}`}>{HEALTH_STYLE[verdict.band].label}</span>
+      </div>
+      <p className="mt-1.5 text-sm text-gray-300 light:text-gray-700">{verdict.text}</p>
+
+      {workers.length > 0 && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {workers.map((w, i) => {
+            const h = healths[i];
+            const s = HEALTH_STYLE[h.band];
+            return (
+              <div key={w.worker_id} className="rounded-xl bg-white/[0.03] light:bg-black/[0.03] px-4 py-3.5">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-medium text-gray-300 light:text-gray-700">{w.worker_id}</span>
+                  <span className="font-mono text-gray-500">{w.ip ?? ""}</span>
+                  <span className={`ml-auto rounded px-1.5 py-0.5 text-[11px] ${s.badge}`}>{s.label}</span>
+                </div>
+                <div className="mt-3 flex items-baseline gap-1.5">
+                  <span className={`text-2xl font-semibold tabular-nums ${s.text}`}>{h.band === "offline" ? "0%" : `${h.health}%`}</span>
+                  <span className="text-xs text-gray-500">health</span>
+                </div>
+                <div className="relative mt-2 h-2 rounded-full bg-white/[0.06] light:bg-black/[0.06] overflow-hidden">
+                  <div className={`h-full ${s.bar}`} style={{ width: `${h.health}%` }} />
+                  {/* Add a worker once health drops below this line. */}
+                  <div className="absolute inset-y-0 w-px bg-white/60 light:bg-black/40" style={{ left: `${HEALTH_ADD_BELOW}%` }} />
+                </div>
+                {h.band === "offline" ? (
+                  <p className="mt-2 text-[11px] text-gray-500">Not checking in (last seen {ago(w.last_seen_at, now)}).</p>
+                ) : (
+                  <div className="mt-2 space-y-1 text-[11px]">
+                    {h.lanes.map((l) => (
+                      <div key={l.store} className="flex items-center gap-2">
+                        <img src={l.store === "ios" ? "/app-store.svg" : "/google-play.svg"} alt="" className="size-3" />
+                        <span className="text-gray-500">{STORE_LABEL[l.store]}</span>
+                        <span className="text-gray-500">· {l.reason}</span>
+                        <span className={`ml-auto tabular-nums ${HEALTH_STYLE[healthBand(l.health)].text}`}>{l.health}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-3 text-[11px] text-gray-500">
+        Health = 100% minus how loaded the worker is, lower if jobs fail. A worker&apos;s health is its weaker store. Add a worker when any drops below {HEALTH_ADD_BELOW}%.
+      </p>
     </div>
   );
 }
@@ -468,4 +534,53 @@ function CapacityPanel({ capacity, onlineCount, now }: { capacity: StoreCapacity
 function finishLabel(iso: string, now: number): string {
   const mins = Math.max(1, Math.round((new Date(iso).getTime() - now) / 60_000));
   return mins < 60 ? `in ~${mins}m` : `in ~${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+const MARKET_KINDS = [
+  { kind: "market_chart", label: "Market charts", stores: ["ios", "android"] as const, note: "Every chart, category and country, once a day" },
+  { kind: "market_contact", label: "Developer contacts", stores: ["android"] as const, note: "Up to 3,000 Android apps a day" },
+];
+
+// Market Intelligence jobs the workers run in time left over from rank
+// refresh (lower priority), from store_jobs_kind_summary.
+function MarketJobsPanel({ kinds }: { kinds: KindSummaryRow[] }) {
+  const count = (kind: string, store: string, status?: string) =>
+    kinds.filter((k) => k.kind === kind && k.store === store && (!status || k.status === status)).reduce((n, k) => n + Number(k.jobs), 0);
+
+  return (
+    <div className="rounded-2xl bg-[#141417] light:bg-white overflow-hidden shadow-lg shadow-black/20">
+      <div className="px-5 py-3 border-b border-white/[0.07] light:border-black/[0.08] text-sm font-medium text-white light:text-gray-900">
+        Market Intelligence today <span className="text-xs font-normal text-gray-500">· runs after keyword refresh</span>
+      </div>
+      <div className="grid gap-px bg-white/[0.05] light:bg-black/[0.06] sm:grid-cols-3">
+        {MARKET_KINDS.flatMap(({ kind, label, stores, note }) =>
+          stores.map((store) => {
+            const total = count(kind, store);
+            const done = count(kind, store, "done");
+            const failedN = count(kind, store, "failed");
+            const pct = total ? Math.round(((done + failedN) / total) * 100) : 0;
+            return (
+              <div key={`${kind}-${store}`} className="bg-[#141417] light:bg-white px-5 py-3.5">
+                <div className="flex items-center gap-2 text-xs">
+                  <img src={store === "ios" ? "/app-store.svg" : "/google-play.svg"} alt="" className="size-3.5" />
+                  <span className="font-medium text-gray-300 light:text-gray-700">{label}</span>
+                  <span className="ml-auto tabular-nums text-gray-400">{total ? `${pct}%` : "n/a"}</span>
+                </div>
+                <div className="mt-2 h-1.5 rounded-full bg-white/[0.06] light:bg-black/[0.06] overflow-hidden flex">
+                  <div className="bg-emerald-500" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                  <div className="bg-red-500" style={{ width: `${total ? (failedN / total) * 100 : 0}%` }} />
+                </div>
+                <p className="mt-2 text-[11px] text-gray-500 tabular-nums">
+                  {total
+                    ? `${done.toLocaleString()} done · ${failedN.toLocaleString()} failed · ${(count(kind, store, "queued") + count(kind, store, "running")).toLocaleString()} left`
+                    : "Nothing queued today"}
+                </p>
+                <p className="text-[11px] text-gray-600 light:text-gray-400">{note}</p>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 }

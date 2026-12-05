@@ -19,6 +19,7 @@ export type RelevancyResult = { score: number; intentThemeId: string | null };
 
 // Moved to a Next-free module so the store worker can bundle it.
 import type { RawIosApp } from "@/libs/store/ios-search";
+import { appleFetch } from "@/libs/store/apple-search";
 export type { RawIosApp };
 export { searchIosLive } from "@/libs/store/ios-search";
 
@@ -458,10 +459,7 @@ const IOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 export async function fetchIosSubtitle(storeId: string, trackName: string, country: string): Promise<string> {
   if (!storeId) return "";
   try {
-    const res = await fetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, {
-      headers: { "User-Agent": IOS_UA },
-      cache: "no-store",
-    });
+    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": IOS_UA } });
     const html = await res.text();
     return extractIosSubtitle(html, trackName, storeId);
   } catch { return ""; }
@@ -481,8 +479,7 @@ export async function fetchIosAppMeta(appName: string, country: string, withEmbe
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const findIn = async (entity: string): Promise<any> => {
       const url = `https://itunes.apple.com/search?term=${encodeURIComponent(appName)}&entity=${entity}&limit=5&country=${country}`;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res  = await fetch(url, { cache: "no-store" } as any);
+      const res  = await appleFetch(url);
       const data = res.ok ? await res.json() : {};
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const apps: any[] = data.results ?? [];

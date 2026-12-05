@@ -15,6 +15,7 @@ export type AppMetadataResult = {
 import { ALL_STOP_WORDS } from "@/libs/stopWords";
 import { fetchAndroidStoreData } from "@/libs/store/googleplay";
 import { fetchIosSubtitle } from "@/libs/keyword-relevancy";
+import { appleFetch } from "@/libs/store/apple-search";
 
 const DESC_PAGE = 20;
 
@@ -117,7 +118,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const res  = await fetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`, { cache: "no-store" } as any);
+    const res  = await appleFetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`);
     if (!res.ok) return NextResponse.json(EMPTY);
     const data = await res.json();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

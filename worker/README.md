@@ -37,6 +37,24 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
   directly from Vercel as before. Requests are HMAC-signed (timestamp + body),
   so the secret never crosses the network. The Vercel cron's searches never
   use the proxy (it's the fallback when workers are down).
+- The proxy also takes `itunes.apple.com/lookup` (app details) and
+  `apps.apple.com/{cc}/app/...id123` page scrapes, each on its own queue
+  (`appleFetch` in `libs/store/apple-search.ts`). Any other URL is refused.
+- **Market Intelligence** (`supabase/migrations/20261205000002_worker_market_jobs.sql`):
+  once a day the workers queue every chart combo (`market_chart`,
+  `libs/jobs/market-crawl.ts`) and up to 3,000 Android developer contacts
+  (`market_contact`, `libs/jobs/market-contact.ts`). They run at lower
+  priority, after keyword jobs. This replaces the Vercel `crawl-market-apps`
+  and `backfill-market-contacts` crons (the routes stay for manual runs).
+- Code shared with Next.js may import `next/cache`: the build maps it to
+  `worker/shims/next-cache.ts` (`unstable_cache` just calls through). Any other
+  `next/*` import fails the build.
+- **Alerts**: the Vercel cron `/api/cron/worker-alerts` (every 10 min) emails
+  `SUPER_ADMIN_EMAILS` when a worker stops checking in for 5 min, capacity is
+  almost full or over, or yesterday's keyword queue didn't finish. Ongoing
+  problems repeat every 6 hours, and you get one email when they clear. State
+  is kept in `worker_alerts`. When you remove a droplet, delete its
+  `worker_heartbeats` row, or it keeps alerting as offline.
 - Status: `/admin/workers`.
 
 ## Commands

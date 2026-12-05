@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { appleFetch } from "@/libs/store/apple-search";
 
 // GET /api/keywords/screenshots?ids=ID1,ID2,ID3&country=us
 // Returns { [trackId]: string[] } — screenshot URLs per app.
@@ -11,8 +12,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const url = `https://itunes.apple.com/lookup?id=${ids}&country=${country}`;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const res  = await fetch(url, { cache: "no-store" } as any);
+    const res  = await appleFetch(url);
     if (!res.ok) return NextResponse.json({});
     const data = await res.json();
 

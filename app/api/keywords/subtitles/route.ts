@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { createClient } from "@/libs/supabase/server";
 import { extractIosSubtitle } from "@/libs/store/appstore";
+import { appleFetch } from "@/libs/store/apple-search";
 
 const MAX_APPS = 20;
 const CONCURRENCY = 4;
@@ -17,10 +18,7 @@ const IOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 // time rather than cached as "no subtitle" for days. A real "" (the app has no
 // subtitle set) does get cached.
 async function scrapeIosSubtitle(trackId: number, name: string, country: string): Promise<string> {
-  const res = await fetch(`https://apps.apple.com/${country}/app/id${trackId}`, {
-    headers: { "User-Agent": IOS_UA },
-    cache: "no-store",
-  });
+  const res = await appleFetch(`https://apps.apple.com/${country}/app/id${trackId}`, { headers: { "User-Agent": IOS_UA } });
   if (!res.ok) throw new Error(`app store page ${res.status}`);
   return extractIosSubtitle(await res.text(), name, String(trackId));
 }

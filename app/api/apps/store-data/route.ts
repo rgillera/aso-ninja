@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractIosSubtitle } from "@/libs/store/appstore";
 import { playLang } from "@/libs/store/play-language";
+import { appleFetch } from "@/libs/store/apple-search";
 
 // Client-fetchable subset of what app/dashboard/apps/[id]/preview/page.tsx's
 // fetchItunesData/fetchGooglePlayData compute server-side — just subtitle +
@@ -12,10 +13,7 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 
 async function fetchIosAppPage(storeId: string, country: string): Promise<string | null> {
   try {
-    const res = await fetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, {
-      headers: { "User-Agent": UA },
-      cache: "no-store",
-    });
+    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": UA } });
     return await res.text();
   } catch { return null; }
 }
@@ -23,7 +21,7 @@ async function fetchIosAppPage(storeId: string, country: string): Promise<string
 async function fetchIosSubtitleAndDescription(storeId: string, country: string): Promise<{ subtitle: string; description: string } | null> {
   try {
     const [apiRes, html] = await Promise.all([
-      fetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`, { cache: "no-store" }),
+      appleFetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`),
       fetchIosAppPage(storeId, country),
     ]);
     const json = await apiRes.json();

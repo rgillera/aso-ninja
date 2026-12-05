@@ -111,3 +111,120 @@ export function computeStoreCapacity(input: {
     todayRemaining, todayFinishAt, todayFinishesInTime, yesterdayNotReached,
   };
 }
+
+// ── Shared by the Workers page and the worker-alerts cron ──────────────────
+
+export type SummaryRow = { run_date: string; store: string; status: string; jobs: number };
+
+// Heartbeat every 30s; three missed beats counts as offline.
+export const OFFLINE_AFTER_MS = 90_000;
+
+export type HeartbeatLike = {
+  last_seen_at: string;
+  state?: { stopping?: boolean; lanes?: Partial<Record<Store, { avgJobMs?: number | null; busyMs?: number; pausedMs?: number }>> } | null;
+};
+
+export function isOnline(w: HeartbeatLike, now: number): boolean {
+  return now - new Date(w.last_seen_at).getTime() < OFFLINE_AFTER_MS && !w.state?.stopping;
+}
+
+export function summaryCounts(summary: SummaryRow[], date: string, store: string) {
+  const c = { queued: 0, running: 0, done: 0, failed: 0, skipped: 0, total: 0 };
+  for (const r of summary) {
+    if (r.run_date !== date || r.store !== store) continue;
+    const n = Number(r.jobs);
+    if (r.status in c) c[r.status as keyof typeof c] += n;
+    c.total += n;
+  }
+  return c;
+}
+
+// Both stores' capacity from the raw page data (store_jobs_summary rows,
+// rank_refresh_demand rows, worker_heartbeats rows).
+export function computeCapacity(input: { workers: HeartbeatLike[]; summary: SummaryRow[]; demand: DemandRow[]; today: string; now: number }): StoreCapacity[] {
+  const { workers, summary, demand, today, now } = input;
+  const online = workers.filter((w) => isOnline(w, now));
+  const yesterday = new Date(new Date(today + "T00:00:00Z").getTime() - 86_400_000).toISOString().split("T")[0];
+  return (["ios", "android"] as const).map((store) => {
+    const t = summaryCounts(summary, today, store);
+    const y = summaryCounts(summary, yesterday, store);
+    return computeStoreCapacity({
+      store,
+      demand: demand.find((d) => d.store === store),
+      onlineLanes: online.map((w) => {
+        const lane = w.state?.lanes?.[store];
+        return { avgJobMs: lane?.avgJobMs ?? null, busyMs: lane?.busyMs ?? 0, pausedMs: lane?.pausedMs ?? 0 };
+      }),
+      todayRemaining: t.queued + t.running,
+      yesterdayNotReached: y.queued + y.running + y.skipped,
+      now,
+    });
+  });
+}
+
+// ── Per-worker health (Workers page) ───────────────────────────────────────
+//
+// 0-100 per worker, from its own lanes: 100 x (1 - load) x (1 - fail rate).
+// Load = this worker's even share of the day's keywords / what it can do in a
+// day at its own measured speed (403 pause time taken off). The worker's
+// health is its weaker lane. Offline = 0. The bands match the capacity
+// thresholds: under 20 is the same as usage past the 80% line.
+
+export const HEALTH_ADD_BELOW = Math.round((1 - TARGET_USAGE) * 100); // 20
+export const HEALTH_BUSY_BELOW = Math.round((1 - BUSY_AT) * 100); // 40
+
+export type HealthBand = "healthy" | "busy" | "add" | "offline";
+
+export type LaneHealth = {
+  store: Store;
+  health: number;
+  load: number;
+  failRate: number;
+  pauseShare: number;
+  reason: string;
+};
+
+export type WorkerHealth = { health: number; band: HealthBand; lanes: LaneHealth[]; weakest: LaneHealth | null };
+
+type HealthLane = { avgJobMs?: number | null; busyMs?: number; pausedMs?: number; done?: number; failed?: number };
+
+// Fail rate only counts once a lane has run enough jobs to mean something.
+const MIN_JOBS_FOR_FAIL_RATE = 20;
+
+export function healthBand(health: number): Exclude<HealthBand, "offline"> {
+  return health < HEALTH_ADD_BELOW ? "add" : health < HEALTH_BUSY_BELOW ? "busy" : "healthy";
+}
+
+export function computeWorkerHealth(
+  worker: { last_seen_at: string; state?: { stopping?: boolean; lanes?: Partial<Record<Store, HealthLane>> } | null },
+  capacity: StoreCapacity[],
+  now: number,
+): WorkerHealth {
+  if (!isOnline(worker, now)) return { health: 0, band: "offline", lanes: [], weakest: null };
+
+  const lanes = capacity.map((c): LaneHealth => {
+    const lane = worker.state?.lanes?.[c.store];
+    const avgJobMs = lane?.avgJobMs && lane.avgJobMs > 0 ? lane.avgJobMs : c.avgJobMs;
+    const busy = lane?.busyMs ?? 0;
+    const paused = lane?.pausedMs ?? 0;
+    const pauseShare = busy + paused > 0 ? paused / (busy + paused) : 0;
+    const perDay = (DAY_MS / avgJobMs) * (1 - pauseShare);
+    const share = c.onlineWorkers > 0 ? c.neededPerDay / c.onlineWorkers : c.neededPerDay;
+    const load = perDay > 0 ? share / perDay : share > 0 ? Infinity : 0;
+
+    const done = lane?.done ?? 0;
+    const failed = lane?.failed ?? 0;
+    const failRate = done + failed >= MIN_JOBS_FOR_FAIL_RATE ? failed / (done + failed) : 0;
+
+    const health = Math.max(0, Math.min(100, Math.round(100 * (1 - Math.min(1, load)) * (1 - failRate))));
+    const reason =
+      failRate >= 0.05 ? `${Math.round(failRate * 100)}% of jobs failing`
+        : pauseShare >= 0.05 ? `${Math.round(pauseShare * 100)}% of time paused by 403s`
+        : `${Number.isFinite(load) ? Math.round(load * 100) : 100}% loaded`;
+    return { store: c.store, health, load, failRate, pauseShare, reason };
+  });
+
+  const weakest = lanes.reduce<LaneHealth | null>((a, b) => (!a || b.health < a.health ? b : a), null);
+  const health = weakest?.health ?? 100;
+  return { health, band: healthBand(health), lanes, weakest };
+}

@@ -4,6 +4,7 @@ import AppPagePreview from "@/features/aso/metadata/preview/AppPagePreview";
 import type { App } from "@/libs/contracts";
 import { extractIosSubtitle } from "@/libs/store/appstore";
 import { playLang } from "@/libs/store/play-language";
+import { appleFetch } from "@/libs/store/apple-search";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -15,10 +16,7 @@ const IOS_EXCLUDE = /Placeholder|AppIcon|Features|\{w\}x\{h\}/i;
 
 async function fetchIosAppPage(storeId: string, country: string): Promise<string | null> {
   try {
-    const res = await fetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, {
-      headers: { "User-Agent": UA },
-      cache: "no-store",
-    });
+    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": UA } });
     return await res.text();
   } catch { return null; }
 }
@@ -42,7 +40,7 @@ function extractIosScreenshots(html: string): string[] {
 async function fetchItunesData(storeId: string, country: string) {
   try {
     const [apiRes, html] = await Promise.all([
-      fetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`, { cache: "no-store" }),
+      appleFetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`),
       fetchIosAppPage(storeId, country),
     ]);
     const json = await apiRes.json();

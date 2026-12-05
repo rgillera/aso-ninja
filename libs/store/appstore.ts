@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache";
-import { searchViaWorkers } from "@/libs/store/apple-search";
+import { searchViaWorkers, appleFetch } from "@/libs/store/apple-search";
 import { isProxyableUrl } from "@/libs/store/store-proxy-auth";
 import { isIpadOnlyListing } from "@/libs/store/ipad-devices";
 import type { AppSearchResult, StoreData, CategoryBenchmark, ChartApp } from "@/libs/contracts";
@@ -142,9 +142,7 @@ export function extractIosSubtitle(html: string, trackName: string, storeId?: st
 // neither is exposed by the iTunes lookup/search API.
 async function scrapeIosAppPage(storeId: string, country: string): Promise<{ screenshotUrls: string[]; hasPreviewVideo: boolean; html: string }> {
   try {
-    const res = await fetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, {
-      headers: { "User-Agent": SCRAPE_UA }, cache: "no-store",
-    });
+    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": SCRAPE_UA } });
     const html = await res.text();
     const re = /(https:\/\/is\d+-?ssl\.mzstatic\.com\/image\/thumb\/[^"'\s]+\/)(\d{2,4}x\d{3,4}bb(?:-\d+)?\.(?:webp|jpg|png))/g;
     const EXCLUDE = /Placeholder|AppIcon|Features|\{w\}x\{h\}/i;
@@ -440,10 +438,7 @@ export async function fetchTopChartIds(country: string, chart: ChartType, genreI
 // be one request per app); only looked up on demand when a row is clicked.
 async function fetchIosPrivacyPolicyUrlImpl(storeId: string, country: string): Promise<string | null> {
   try {
-    const res = await fetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, {
-      headers: { "User-Agent": SCRAPE_UA },
-      cache: "no-store",
-    });
+    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": SCRAPE_UA } });
     const html = await res.text();
     const tagMatch = html.match(/<a[^>]*aria-label="Developer(?:’|'|&#8217;)s Privacy Policy"[^>]*>/);
     if (!tagMatch) return null;

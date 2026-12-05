@@ -9,7 +9,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export const PROXY_PATH = "/fetch";
 const MAX_SKEW_MS = 60_000;
 
-export type ProxyRequest = { url: string; priority: "high" | "low" };
+export type ProxyRequest = { url: string; priority: "high" | "low"; headers?: Record<string, string> };
 export type ProxyResponse = { status: number; contentType: string | null; body: string };
 
 export function signProxyRequest(secret: string, timestamp: string, body: string): string {
@@ -25,13 +25,29 @@ export function verifyProxyRequest(secret: string, timestamp: string | undefined
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-// Only Apple's search endpoint goes through the workers for now: it's the
-// one with the ~20/min per-IP limit behind users' 403s.
-export function isProxyableUrl(raw: string): boolean {
+// What the workers will fetch, and which of their queues it goes on:
+//   search  itunes.apple.com/search  the ~20/min per-IP limit (token queue)
+//   lookup  itunes.apple.com/lookup  app details by id
+//   page    apps.apple.com/{cc}/app/...id123  store page scrapes
+// Anything else is refused, so the endpoint can't be used as an open proxy.
+export type ProxyRoute = "search" | "lookup" | "page";
+
+export function proxyRouteFor(raw: string): ProxyRoute | null {
   try {
     const u = new URL(raw);
-    return u.protocol === "https:" && u.hostname === "itunes.apple.com" && u.pathname === "/search";
+    if (u.protocol !== "https:") return null;
+    if (u.hostname === "itunes.apple.com") return u.pathname === "/search" ? "search" : u.pathname === "/lookup" ? "lookup" : null;
+    if (u.hostname === "apps.apple.com" && /^\/[A-Za-z]{2}\/app\/(?:[^/]+\/)?id\d+\/?$/.test(u.pathname)) return "page";
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+export function isProxyableUrl(raw: string): boolean {
+  return proxyRouteFor(raw) !== null;
+}
+
+// Request headers the worker passes on to Apple (page scrapes send a browser
+// User-Agent); everything else is dropped.
+export const FORWARDED_HEADERS = ["user-agent", "accept", "accept-language"];

@@ -1,4 +1,4 @@
-// HTTP endpoint on each worker that runs iTunes searches for Vercel
+// HTTP endpoint on each worker that runs Apple requests for Vercel
 // (libs/store/apple-search.ts). Searches go into this process's Apple queue at
 // "high" priority, ahead of the background rank jobs, so the droplet's IP
 // stays under Apple's ~20/min limit no matter where requests come from.
@@ -10,16 +10,25 @@
 // GET /health  unauthenticated liveness check.
 
 import http from "node:http";
-import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
-import { PROXY_PATH, verifyProxyRequest, isProxyableUrl, type ProxyRequest, type ProxyResponse } from "@/libs/store/store-proxy-auth";
+import { enqueueAppleRequest, createQueue, type Queue } from "@/libs/apple-rate-limiter";
+import { PROXY_PATH, verifyProxyRequest, proxyRouteFor, FORWARDED_HEADERS, type ProxyRoute, type ProxyRequest, type ProxyResponse } from "@/libs/store/store-proxy-auth";
 
-// A search takes ~2-3s plus the 3.5s gap. With one user search already
-// waiting, the caller is faster on the other worker (or Vercel directly)
-// than queueing a second one here.
-const MAX_WAITING_HIGH = 1;
+// Each route has its own queue, so lookups and page scrapes never spend the
+// search budget. Searches share the token queue with the rank jobs; lookups
+// and pages weren't paced at all on Vercel, so a light gap is enough to stop
+// bursts. maxWaiting: past that many waiting, the caller is faster on the
+// other worker (or Vercel directly) than queueing here.
+const ROUTES: Record<ProxyRoute, { queue: Queue; maxWaiting: number }> = {
+  search: { queue: enqueueAppleRequest, maxWaiting: 1 },
+  lookup: { queue: createQueue(1_000), maxWaiting: 4 },
+  page: { queue: createQueue(500), maxWaiting: 4 },
+};
 const MAX_BODY_BYTES = 8 * 1024;
 
+type RouteStats = { served: number; busy: number; upstream403: number };
+
 export type ProxyStats = {
+  byRoute: Record<ProxyRoute, RouteStats>;
   served: number;
   busy: number;
   upstream403: number;
@@ -29,7 +38,8 @@ export type ProxyStats = {
   lastServedAt: string | null;
 };
 
-export const proxyStats: ProxyStats = { served: 0, busy: 0, upstream403: 0, errors: 0, rejected: 0, avgWaitMs: null, lastServedAt: null };
+const newRouteStats = (): RouteStats => ({ served: 0, busy: 0, upstream403: 0 });
+export const proxyStats: ProxyStats = { byRoute: { search: newRouteStats(), lookup: newRouteStats(), page: newRouteStats() }, served: 0, busy: 0, upstream403: 0, errors: 0, rejected: 0, avgWaitMs: null, lastServedAt: null };
 
 function send(res: http.ServerResponse, status: number, payload: unknown) {
   const body = JSON.stringify(payload);
@@ -63,29 +73,40 @@ export function startProxyServer(port: number, secret: string): http.Server {
 
       let parsed: ProxyRequest;
       try { parsed = JSON.parse(body); } catch { proxyStats.rejected++; return send(res, 400, { error: "bad json" }); }
-      if (!isProxyableUrl(parsed.url)) { proxyStats.rejected++; return send(res, 400, { error: "url not allowed" }); }
+      const route = proxyRouteFor(parsed.url);
+      if (!route) { proxyStats.rejected++; return send(res, 400, { error: "url not allowed" }); }
+      const { queue, maxWaiting } = ROUTES[route];
+      const routeStats = proxyStats.byRoute[route];
 
       const priority = parsed.priority === "low" ? "low" : "high";
-      if (priority === "high" && enqueueAppleRequest.pending("high") >= MAX_WAITING_HIGH) {
+      if (priority === "high" && queue.pending("high") >= maxWaiting) {
         proxyStats.busy++;
-        console.log("[proxy] busy, sent elsewhere");
+        routeStats.busy++;
+        console.log(`[proxy] ${route} busy, sent elsewhere`);
         return send(res, 429, { error: "busy" });
+      }
+
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed.headers ?? {})) {
+        if (FORWARDED_HEADERS.includes(k.toLowerCase()) && typeof v === "string") headers[k] = v;
       }
 
       const queuedAt = Date.now();
       let waitedMs = 0;
-      const upstream = await enqueueAppleRequest(async () => {
+      const upstream = await queue(async () => {
         waitedMs = Date.now() - queuedAt;
-        return fetch(parsed.url, { cache: "no-store" } as RequestInit);
+        return fetch(parsed.url, { headers, cache: "no-store" } as RequestInit);
       }, priority);
       const out: ProxyResponse = { status: upstream.status, contentType: upstream.headers.get("content-type"), body: await upstream.text() };
 
       proxyStats.served++;
-      if (upstream.status === 403) proxyStats.upstream403++;
+      routeStats.served++;
+      if (upstream.status === 403) { proxyStats.upstream403++; routeStats.upstream403++; }
       proxyStats.avgWaitMs = proxyStats.avgWaitMs === null ? waitedMs : Math.round(proxyStats.avgWaitMs + 0.1 * (waitedMs - proxyStats.avgWaitMs));
       proxyStats.lastServedAt = new Date().toISOString();
-      const term = new URL(parsed.url).searchParams.get("term");
-      console.log(`[proxy] ${upstream.status} "${term}" waited ${(waitedMs / 1000).toFixed(1)}s, total ${((Date.now() - queuedAt) / 1000).toFixed(1)}s`);
+      const u = new URL(parsed.url);
+      const what = route === "search" ? `"${u.searchParams.get("term")}"` : route === "lookup" ? `id ${u.searchParams.get("id")?.slice(0, 40)}` : u.pathname;
+      console.log(`[proxy] ${route} ${upstream.status} ${what} waited ${(waitedMs / 1000).toFixed(1)}s, total ${((Date.now() - queuedAt) / 1000).toFixed(1)}s`);
       send(res, 200, out);
     } catch (err) {
       proxyStats.errors++;

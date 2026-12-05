@@ -9,14 +9,6 @@
       "schedule": "0 3 * * *"
     },
     {
-      "path": "/api/cron/crawl-market-apps",
-      "schedule": "0 */3 * * *"
-    },
-    {
-      "path": "/api/cron/backfill-market-contacts",
-      "schedule": "30 1-23/3 * * *"
-    },
-    {
       "path": "/api/cron/refresh-metadata",
       "schedule": "0 * * * *"
     },
@@ -39,6 +31,10 @@
     {
       "path": "/api/cron/pro-trial",
       "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/cron/worker-alerts",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

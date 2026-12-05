@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/libs/supabase/server";
 import { playLang } from "@/libs/store/play-language";
+import { appleFetch } from "@/libs/store/apple-search";
 
 // Play's short description comes HTML-escaped ("fitness &amp; workouts").
 function decodeHtmlEntities(text: string): string {
@@ -118,8 +119,7 @@ export async function GET(request: NextRequest) {
   if (store === "ios") {
     try {
       const searchUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&limit=20&country=${country}`;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const searchRes  = await fetch(searchUrl, { cache: "no-store" } as any);
+      const searchRes  = await appleFetch(searchUrl);
       if (!searchRes.ok) return NextResponse.json({ apps: [] });
       const searchData = await searchRes.json();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

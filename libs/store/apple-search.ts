@@ -1,9 +1,11 @@
 import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
 import { PROXY_PATH, signProxyRequest, isProxyableUrl, type ProxyResponse } from "@/libs/store/store-proxy-auth";
 
-// Every iTunes search (itunes.apple.com/search) goes through here.
+// Apple requests from Vercel go through here: every iTunes search
+// (appleSearchFetch), plus lookups and apps.apple.com page scrapes
+// (appleFetch). See proxyRouteFor in store-proxy-auth.ts for what's allowed.
 //
-// On Vercel, with STORE_WORKER_URLS + STORE_WORKER_SECRET set, the search runs
+// On Vercel, with STORE_WORKER_URLS + STORE_WORKER_SECRET set, the request runs
 // on a store worker droplet instead (worker/proxy.ts): dedicated IPs, one
 // shared Apple queue per IP, and user searches ahead of the background rank
 // jobs. Workers are tried in random order; a busy worker, an Apple 403 or a
@@ -33,12 +35,12 @@ function logFallback(reasons: string[]) {
   console.warn(`[apple-search] no worker took the search, searching directly (${reasons.join("; ")})`);
 }
 
-export async function searchViaWorkers(url: string): Promise<Response | null> {
+export async function searchViaWorkers(url: string, headers?: Record<string, string>): Promise<Response | null> {
   const secret = process.env.STORE_WORKER_SECRET;
   const urls = workerUrls();
   if (!secret || !urls.length || !isProxyableUrl(url)) return null;
 
-  const body = JSON.stringify({ url, priority: "high" });
+  const body = JSON.stringify({ url, priority: "high", headers });
   const reasons: string[] = [];
   for (const base of rotated(urls)) {
     try {
@@ -72,4 +74,13 @@ export async function appleSearchFetch(url: string, { useWorkers = true }: { use
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return enqueueAppleRequest(() => fetch(url, { cache: "no-store" } as any));
+}
+
+// Lookups and store pages: through a worker when configured, otherwise a plain
+// uncached fetch exactly like the call sites did before (they were never
+// paced on Vercel). Only `headers` is passed on; callers used no other options.
+export async function appleFetch(url: string, { headers }: { headers?: Record<string, string> } = {}): Promise<Response> {
+  const proxied = await searchViaWorkers(url, headers);
+  if (proxied) return proxied;
+  return fetch(url, { headers, cache: "no-store" });
 }

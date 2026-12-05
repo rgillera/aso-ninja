@@ -12,10 +12,15 @@ import os from "node:os";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { refreshKeyword, notifyRankChanges, type SignificantChange } from "@/libs/jobs/refresh-keyword";
 import { startProxyServer, proxyStats } from "./proxy";
+import { buildCombos, comboLabel, crawlCombo, type Combo } from "@/libs/jobs/market-crawl";
+import { fetchAndSaveContact, markContactAttempted } from "@/libs/jobs/market-contact";
 import type http from "node:http";
 
 type Store = "ios" | "android";
-type Job = { id: number; term: string; store: Store; country: string };
+type Kind = "rank_refresh" | "market_chart" | "market_contact";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Job = { id: number; kind: Kind; term: string; store: Store; country: string; payload: any };
+type Outcome = "ok" | "failed" | "rate_limited";
 
 const WORKER_ID = process.env.WORKER_ID || os.hostname();
 const VERSION = process.env.WORKER_VERSION || "dev";
@@ -33,6 +38,15 @@ const NOTIFY_EVERY_MS = 30 * 60_000;
 // Apple pacing lives in enqueueAppleRequest (3.5s); Play has no shared queue
 // for search + the 5 detail lookups, so space terms out to avoid bursts.
 const ANDROID_GAP_MS = 1_500;
+// Market jobs (libs/jobs/market-*.ts) rank below keyword refresh, so they
+// only use lane time the daily rank jobs leave free. One chart is an RSS fetch
+// plus a ratings lookup; a short pause keeps them from bursting.
+const MARKET_GAP_MS = 2_000;
+// Contact jobs queued per day (one Play app() call each, on the Android lane).
+const CONTACTS_PER_DAY = 3_000;
+// Play returning nothing for this many apps in a row means it's throttling us
+// (same rule as the old cron): pause the lane instead of marking them.
+const CONTACT_MISSES_BEFORE_PAUSE = 8;
 const PAUSE_MIN_MS = 60_000;
 const PAUSE_MAX_MS = 15 * 60_000;
 
@@ -62,11 +76,14 @@ type LaneState = {
   avgJobMs: number | null;
   busyMs: number;
   pausedMs: number;
+  // Market chart + contact jobs (done/failed above are keyword refresh only).
+  marketDone: number;
+  marketFailed: number;
 };
 
 const newLane = (): LaneState => ({
   done: 0, failed: 0, rateLimited: 0, current: null, pausedUntil: null, last403At: null, lastJobAt: null, idle: false,
-  avgJobMs: null, busyMs: 0, pausedMs: 0,
+  avgJobMs: null, busyMs: 0, pausedMs: 0, marketDone: 0, marketFailed: 0,
 });
 const lanes: Record<Store, LaneState> = { ios: newLane(), android: newLane() };
 
@@ -90,11 +107,62 @@ async function flushNotifications() {
   lastNotifyAt = Date.now();
 }
 
+const today = () => new Date().toISOString().split("T")[0];
+
+async function insertJobs(rows: object[]) {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await supabase
+      .from("store_jobs")
+      .upsert(rows.slice(i, i + 500), { onConflict: "kind,term,store,country,run_date", ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+  }
+}
+
+// Every chart combo once a day, and up to CONTACTS_PER_DAY pending Android
+// contacts. Idempotent like the rank enqueue: duplicates for today are ignored.
+async function enqueueMarket() {
+  const { count: charts } = await supabase.from("store_jobs").select("id", { count: "exact", head: true })
+    .eq("kind", "market_chart").eq("run_date", today());
+  if (!charts) {
+    const combos = buildCombos();
+    await insertJobs(combos.map((c) => ({
+      kind: "market_chart", term: comboLabel(c), store: c.store, country: c.country.toLowerCase(),
+      priority: -1, payload: { chart: c.chart, category: c.category },
+    })));
+    console.log(`[enqueue] queued ${combos.length} market chart job(s)`);
+  }
+
+  const { count: contacts } = await supabase.from("store_jobs").select("id", { count: "exact", head: true })
+    .eq("kind", "market_contact").eq("run_date", today());
+  const room = CONTACTS_PER_DAY - (contacts ?? 0);
+  if (room > 0) {
+    const { data: pending, error } = await supabase
+      .from("market_apps")
+      .select("id, store_id, last_country")
+      .eq("store", "android")
+      .is("contact_fetched_at", null)
+      .order("last_seen_at", { ascending: false })
+      .limit(room);
+    if (error) throw new Error(error.message);
+    if (pending?.length) {
+      await insertJobs(pending.map((a) => ({
+        kind: "market_contact", term: a.id, store: "android", country: (a.last_country ?? "US").toLowerCase(),
+        priority: -2, payload: { store_id: a.store_id, last_country: a.last_country },
+      })));
+    }
+  }
+}
+
 async function enqueueDaily() {
   const { data, error } = await supabase.rpc("enqueue_daily_rank_jobs");
   lastEnqueue = { at: new Date().toISOString(), inserted: (data as number | null) ?? null, error: error?.message ?? null };
   if (error) console.error("[enqueue] failed", error.message);
   else if (data) console.log(`[enqueue] queued ${data} job(s)`);
+  try {
+    await enqueueMarket();
+  } catch (err) {
+    console.error("[enqueue] market jobs failed", (err as Error).message);
+  }
 }
 
 async function heartbeat() {
@@ -132,6 +200,30 @@ async function releaseJobs(jobs: Job[]) {
   if (error) console.error("[release] failed", error.message);
 }
 
+let contactMisses = 0;
+
+async function runJob(job: Job): Promise<{ outcome: Outcome; error?: string }> {
+  if (job.kind === "rank_refresh") return { outcome: await refreshKeyword(supabase, job, changes) };
+
+  if (job.kind === "market_chart") {
+    const combo: Combo = { store: job.store, country: job.country.toUpperCase(), chart: job.payload?.chart, category: job.payload?.category ?? null };
+    const result = await crawlCombo(supabase, combo);
+    await sleepUnlessStopping(MARKET_GAP_MS);
+    return "error" in result ? { outcome: "failed", error: result.error } : { outcome: "ok" };
+  }
+
+  // market_contact
+  const result = await fetchAndSaveContact(supabase, { id: job.term, store_id: job.payload?.store_id, last_country: job.payload?.last_country ?? null });
+  if (result.status === "missing") {
+    contactMisses++;
+    if (contactMisses >= CONTACT_MISSES_BEFORE_PAUSE) { contactMisses = 0; return { outcome: "rate_limited" }; }
+    await markContactAttempted(supabase, job.term);
+    return { outcome: "ok" };
+  }
+  contactMisses = 0;
+  return result.status === "failed" ? { outcome: "failed", error: result.error } : { outcome: "ok" };
+}
+
 async function runLane(store: Store) {
   const lane = lanes[store];
   let pauseMs = PAUSE_MIN_MS;
@@ -157,26 +249,28 @@ async function runLane(store: Store) {
       const job = jobs[i];
       if (stopping) { await releaseJobs(jobs.slice(i)); break; }
 
-      lane.current = `${job.term} (${job.country})`;
+      lane.current = job.kind === "rank_refresh" ? `${job.term} (${job.country})`
+        : job.kind === "market_chart" ? `chart ${job.term}` : `contact ${job.payload?.store_id ?? job.term}`;
       const jobStartedAt = Date.now();
-      const outcome = await refreshKeyword(supabase, job, changes);
+      const { outcome, error: jobError } = await runJob(job);
       lane.current = null;
       lane.lastJobAt = new Date().toISOString();
 
+      const isRank = job.kind === "rank_refresh";
       if (outcome === "ok") {
-        lane.done++;
+        if (isRank) lane.done++; else lane.marketDone++;
         pauseMs = PAUSE_MIN_MS;
         await finishJob(job, "done");
       } else if (outcome === "failed") {
-        lane.failed++;
-        await finishJob(job, "failed", "refresh failed (recorded in keyword_refresh_failures)");
+        if (isRank) lane.failed++; else lane.marketFailed++;
+        await finishJob(job, "failed", jobError ?? "refresh failed (recorded in keyword_refresh_failures)");
       } else {
         // Apple's per-IP limit: hand this job and the rest of the batch back,
         // then back off (doubling, capped) before asking for more.
         lane.rateLimited++;
         lane.last403At = new Date().toISOString();
         lane.pausedUntil = new Date(Date.now() + pauseMs).toISOString();
-        console.warn(`[${store}] rate limited, pausing ${Math.round(pauseMs / 1000)}s`);
+        console.warn(`[${store}] rate limited (${job.kind}), pausing ${Math.round(pauseMs / 1000)}s`);
         await releaseJobs(jobs.slice(i));
         const pauseStartedAt = Date.now();
         await sleepUnlessStopping(pauseMs);
@@ -187,9 +281,13 @@ async function runLane(store: Store) {
       }
 
       if (store === "android") await sleepUnlessStopping(ANDROID_GAP_MS);
-      const jobMs = Date.now() - jobStartedAt;
-      lane.busyMs += jobMs;
-      lane.avgJobMs = lane.avgJobMs === null ? jobMs : Math.round(lane.avgJobMs + AVG_WEIGHT * (jobMs - lane.avgJobMs));
+      // Speed for the capacity check is keyword refresh only; market jobs run
+      // in whatever time is left over.
+      if (job.kind === "rank_refresh") {
+        const jobMs = Date.now() - jobStartedAt;
+        lane.busyMs += jobMs;
+        lane.avgJobMs = lane.avgJobMs === null ? jobMs : Math.round(lane.avgJobMs + AVG_WEIGHT * (jobMs - lane.avgJobMs));
+      }
       if (Date.now() - lastNotifyAt > NOTIFY_EVERY_MS) await flushNotifications();
     }
   }
