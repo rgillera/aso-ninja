@@ -177,6 +177,32 @@ async function refreshKeywordMetrics(
   });
 
   if (updates.length) await supabase.from("keyword_metrics").upsert(updates, { onConflict: "app_id,keyword_id" });
+
+  // A tracked app missing from today's results gets the same "checked, not
+  // found" marker (null position) the live search writes. Without it the
+  // history only has rows for days the app ranked, so Performance (which
+  // reads the latest history date) kept showing an old rank and its date
+  // (e.g. "#5 Nov 25") long after the app had dropped out. Insert-only, so
+  // a real rank stored today by a live search is never overwritten. iPad-only
+  // apps are left out: persistIpadRank already wrote theirs.
+  const today = new Date().toISOString().split("T")[0];
+  const markers = updates
+    .filter((u) => u.rank === null && !ipadRanks.has(u.app_id))
+    .map((u) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const row = (rows as any[]).find((r) => r.app_id === u.app_id && r.keyword_id === u.keyword_id);
+      return {
+        keyword: term, store, country: country.toLowerCase(), recorded_on: today, position: null,
+        app_id: String(row.apps.store_id), app_name: row.apps.name ?? "", app_icon: row.apps.icon_url ?? "",
+      };
+    })
+    .filter((m) => m.app_id && m.app_id !== "null");
+  // Two workspaces can track the same app: one marker per app_id.
+  const uniqueMarkers = [...new Map(markers.map((m) => [m.app_id, m])).values()];
+  if (uniqueMarkers.length) {
+    await supabase.from("keyword_rankings_history")
+      .upsert(uniqueMarkers, { onConflict: "keyword,store,country,recorded_on,app_id", ignoreDuplicates: true });
+  }
 }
 
 // Sends exactly one push per user for the whole cron run, covering every

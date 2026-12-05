@@ -283,71 +283,142 @@ async function runJob(job: Job): Promise<{ outcome: Outcome; error?: string }> {
   return result.status === "failed" ? { outcome: "failed", error: result.error } : { outcome: "ok" };
 }
 
+// Jobs each lane runs at the same time. A keyword job spends only part of its
+// time waiting on the iTunes search; the rest is the autocomplete walk
+// (another host, its own queue), the iPad search and DB writes. Run one at a
+// time, the search allowance sat unused for all of that. Every search still
+// goes through enqueueAppleRequest, so more slots never send Apple more than
+// ~17/min; they just keep that pace filled. Android stays at 1: Play has no
+// shared pacer, so its only spacing is ANDROID_GAP_MS between jobs.
+const LANE_SLOTS: Record<Store, number> = {
+  ios: Math.max(1, Number(process.env.WORKER_IOS_SLOTS || 3)),
+  android: 1,
+};
+
+// Shared by a lane's slots: one 403 pauses the whole lane (it's one IP).
+type LaneControl = {
+  pauseUntil: number;
+  pauseMs: number;
+  slotCurrent: (string | null)[];
+  slotIdle: boolean[];
+  // Last keyword completion while the lane was busy; null after an idle
+  // spell, a pause or a non-keyword job, so those gaps aren't counted.
+  lastRankDoneAt: number | null;
+  // Metadata, chart and contact jobs keep running one at a time, as before:
+  // their own pacing (MARKET_GAP_MS, the contact miss counter) assumes it.
+  marketTurn: Promise<unknown>;
+};
+
+const controls: Record<Store, LaneControl> = {
+  ios: { pauseUntil: 0, pauseMs: PAUSE_MIN_MS, slotCurrent: [], slotIdle: [], lastRankDoneAt: null, marketTurn: Promise.resolve() },
+  android: { pauseUntil: 0, pauseMs: PAUSE_MIN_MS, slotCurrent: [], slotIdle: [], lastRankDoneAt: null, marketTurn: Promise.resolve() },
+};
+
+function jobLabel(job: Job) {
+  return job.kind === "rank_refresh" ? `${job.term} (${job.country})`
+    : job.kind === "market_chart" ? `chart ${job.term}`
+    : job.kind === "metadata_refresh" ? `metadata ${job.payload?.store_id || job.payload?.bundle_id} (${job.country})`
+    : `contact ${job.payload?.store_id ?? job.term}`;
+}
+
+function runSerialMarketJob(ctl: LaneControl, job: Job) {
+  const turn = ctl.marketTurn.then(() => runJob(job));
+  ctl.marketTurn = turn.catch(() => {});
+  return turn;
+}
+
 async function runLane(store: Store) {
+  await Promise.all(Array.from({ length: LANE_SLOTS[store] }, (_, slot) => runSlot(store, slot)));
+}
+
+async function runSlot(store: Store, slot: number) {
   const lane = lanes[store];
-  let pauseMs = PAUSE_MIN_MS;
+  const ctl = controls[store];
+  const setCurrent = (label: string | null) => {
+    ctl.slotCurrent[slot] = label;
+    lane.current = ctl.slotCurrent.filter(Boolean).join(", ") || null;
+  };
+  const setIdle = (idle: boolean) => {
+    ctl.slotIdle[slot] = idle;
+    lane.idle = ctl.slotIdle.length === LANE_SLOTS[store] && ctl.slotIdle.every(Boolean);
+    if (idle) ctl.lastRankDoneAt = null;
+  };
 
   while (!stopping) {
+    // Another slot hit a 403: wait out the lane's pause before claiming.
+    if (Date.now() < ctl.pauseUntil) {
+      await sleepUnlessStopping(ctl.pauseUntil - Date.now());
+      continue;
+    }
+
     const { data, error } = await supabase.rpc("claim_store_jobs", { p_worker: WORKER_ID, p_store: store, p_limit: CLAIM_BATCH });
     if (error) {
-      console.error(`[${store}] claim failed`, error.message);
+      console.error(`[${store}#${slot}] claim failed`, error.message);
       await sleepUnlessStopping(IDLE_SLEEP_MS);
       continue;
     }
 
     const jobs = (data ?? []) as Job[];
     if (!jobs.length) {
-      lane.idle = true;
+      setIdle(true);
       await flushNotifications();
       await sleepUnlessStopping(IDLE_SLEEP_MS);
       continue;
     }
-    lane.idle = false;
+    setIdle(false);
 
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
-      if (stopping) { await releaseJobs(jobs.slice(i)); break; }
-
-      lane.current = job.kind === "rank_refresh" ? `${job.term} (${job.country})`
-        : job.kind === "market_chart" ? `chart ${job.term}`
-        : job.kind === "metadata_refresh" ? `metadata ${job.payload?.store_id || job.payload?.bundle_id} (${job.country})`
-        : `contact ${job.payload?.store_id ?? job.term}`;
-      const jobStartedAt = Date.now();
-      const { outcome, error: jobError } = await runJob(job);
-      lane.current = null;
-      lane.lastJobAt = new Date().toISOString();
+      if (stopping || Date.now() < ctl.pauseUntil) { await releaseJobs(jobs.slice(i)); break; }
 
       const isRank = job.kind === "rank_refresh";
+      setCurrent(jobLabel(job));
+      const { outcome, error: jobError } = isRank ? await runJob(job) : await runSerialMarketJob(ctl, job);
+      setCurrent(null);
+      lane.lastJobAt = new Date().toISOString();
+
       if (outcome === "ok") {
         if (isRank) lane.done++; else lane.marketDone++;
-        pauseMs = PAUSE_MIN_MS;
+        ctl.pauseMs = PAUSE_MIN_MS;
         await finishJob(job, "done");
       } else if (outcome === "failed") {
         if (isRank) lane.failed++; else lane.marketFailed++;
         await finishJob(job, "failed", jobError ?? "refresh failed (recorded in keyword_refresh_failures)");
       } else {
-        // Apple's per-IP limit: hand this job and the rest of the batch back,
-        // then back off (doubling, capped) before asking for more.
+        // Apple's per-IP limit: hand this job and the rest of the batch back.
+        // The first slot to see it starts the lane's pause (doubling, capped);
+        // the others' in-flight 403s land inside that pause and just wait.
         lane.rateLimited++;
         lane.last403At = new Date().toISOString();
-        lane.pausedUntil = new Date(Date.now() + pauseMs).toISOString();
-        console.warn(`[${store}] rate limited (${job.kind}), pausing ${Math.round(pauseMs / 1000)}s`);
         await releaseJobs(jobs.slice(i));
-        const pauseStartedAt = Date.now();
-        await sleepUnlessStopping(pauseMs);
-        lane.pausedMs += Date.now() - pauseStartedAt;
-        lane.pausedUntil = null;
-        pauseMs = Math.min(pauseMs * 2, PAUSE_MAX_MS);
+        if (Date.now() >= ctl.pauseUntil) {
+          const pauseMs = ctl.pauseMs;
+          ctl.pauseUntil = Date.now() + pauseMs;
+          ctl.pauseMs = Math.min(pauseMs * 2, PAUSE_MAX_MS);
+          ctl.lastRankDoneAt = null;
+          lane.pausedUntil = new Date(ctl.pauseUntil).toISOString();
+          lane.pausedMs += pauseMs;
+          console.warn(`[${store}] rate limited (${job.kind}), pausing ${Math.round(pauseMs / 1000)}s`);
+          setTimeout(() => { if (Date.now() >= ctl.pauseUntil) lane.pausedUntil = null; }, pauseMs).unref();
+        }
         break;
       }
 
       if (store === "android") await sleepUnlessStopping(ANDROID_GAP_MS);
-      // Speed for the capacity check is keyword refresh only; market jobs run
-      // in whatever time is left over.
-      if (job.kind === "rank_refresh") {
-        const jobMs = Date.now() - jobStartedAt;
-        lane.busyMs += jobMs;
-        lane.avgJobMs = lane.avgJobMs === null ? jobMs : Math.round(lane.avgJobMs + AVG_WEIGHT * (jobMs - lane.avgJobMs));
+      // Speed for the capacity check: time between keyword completions while
+      // the lane is busy, i.e. per-keyword time at this lane's real
+      // throughput with all its slots working (what workerCapacity.ts turns
+      // into keywords per day). Market jobs run in whatever time is left.
+      if (isRank) {
+        const now = Date.now();
+        if (ctl.lastRankDoneAt !== null) {
+          const gapMs = now - ctl.lastRankDoneAt;
+          lane.busyMs += gapMs;
+          lane.avgJobMs = lane.avgJobMs === null ? gapMs : Math.round(lane.avgJobMs + AVG_WEIGHT * (gapMs - lane.avgJobMs));
+        }
+        ctl.lastRankDoneAt = now;
+      } else {
+        ctl.lastRankDoneAt = null;
       }
       if (Date.now() - lastNotifyAt > NOTIFY_EVERY_MS) await flushNotifications();
     }
