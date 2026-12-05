@@ -13,10 +13,10 @@ import http from "node:http";
 import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
 import { PROXY_PATH, verifyProxyRequest, isProxyableUrl, type ProxyRequest, type ProxyResponse } from "@/libs/store/store-proxy-auth";
 
-// A search takes ~2-3s plus the 3.5s gap, so 2 waiting is ~18s worst case
-// before this one finishes (a 3rd timed out in testing).
-// Past that, the caller is better off on the other worker or Vercel.
-const MAX_WAITING_HIGH = 2;
+// A search takes ~2-3s plus the 3.5s gap. With one user search already
+// waiting, the caller is faster on the other worker (or Vercel directly)
+// than queueing a second one here.
+const MAX_WAITING_HIGH = 1;
 const MAX_BODY_BYTES = 8 * 1024;
 
 export type ProxyStats = {
@@ -68,6 +68,7 @@ export function startProxyServer(port: number, secret: string): http.Server {
       const priority = parsed.priority === "low" ? "low" : "high";
       if (priority === "high" && enqueueAppleRequest.pending("high") >= MAX_WAITING_HIGH) {
         proxyStats.busy++;
+        console.log("[proxy] busy, sent elsewhere");
         return send(res, 429, { error: "busy" });
       }
 
@@ -83,6 +84,8 @@ export function startProxyServer(port: number, secret: string): http.Server {
       if (upstream.status === 403) proxyStats.upstream403++;
       proxyStats.avgWaitMs = proxyStats.avgWaitMs === null ? waitedMs : Math.round(proxyStats.avgWaitMs + 0.1 * (waitedMs - proxyStats.avgWaitMs));
       proxyStats.lastServedAt = new Date().toISOString();
+      const term = new URL(parsed.url).searchParams.get("term");
+      console.log(`[proxy] ${upstream.status} "${term}" waited ${(waitedMs / 1000).toFixed(1)}s, total ${((Date.now() - queuedAt) / 1000).toFixed(1)}s`);
       send(res, 200, out);
     } catch (err) {
       proxyStats.errors++;

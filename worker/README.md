@@ -32,7 +32,7 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
   goes through `libs/store/apple-search.ts`; with `STORE_WORKER_URLS` and
   `STORE_WORKER_SECRET` set on Vercel, user searches run on a worker at high
   priority (ahead of rank jobs, so at most one 3.5s gap of waiting). A worker
-  with 2 user searches already waiting answers 429, and an Apple 403 or a
+  with a user search already waiting answers 429, and an Apple 403 or a
   down worker also moves on: other worker first, then the search runs
   directly from Vercel as before. Requests are HMAC-signed (timestamp + body),
   so the secret never crosses the network. The Vercel cron's searches never

@@ -19,13 +19,18 @@ function workerUrls(): string[] {
   return (process.env.STORE_WORKER_URLS ?? "").split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean);
 }
 
-function shuffled<T>(items: T[]): T[] {
-  const a = [...items];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
+// Round-robin start per process, so searches fired together (the app
+// search box sends iPhone + iPad at once) land on different workers and run
+// in parallel instead of queueing behind each other on one IP.
+let nextStart = Math.floor(Math.random() * 1000);
+function rotated<T>(items: T[]): T[] {
+  const start = nextStart++ % items.length;
+  return [...items.slice(start), ...items.slice(0, start)];
+}
+
+// Visible in Vercel logs: why a search didn't go through a worker.
+function logFallback(reasons: string[]) {
+  console.warn(`[apple-search] no worker took the search, searching directly (${reasons.join("; ")})`);
 }
 
 export async function searchViaWorkers(url: string): Promise<Response | null> {
@@ -34,7 +39,8 @@ export async function searchViaWorkers(url: string): Promise<Response | null> {
   if (!secret || !urls.length || !isProxyableUrl(url)) return null;
 
   const body = JSON.stringify({ url, priority: "high" });
-  for (const base of shuffled(urls)) {
+  const reasons: string[] = [];
+  for (const base of rotated(urls)) {
     try {
       const timestamp = String(Date.now());
       const res = await fetch(base + PROXY_PATH, {
@@ -45,15 +51,17 @@ export async function searchViaWorkers(url: string): Promise<Response | null> {
         signal: AbortSignal.timeout(WORKER_TIMEOUT_MS),
       });
       // 429 = this worker's user queue is full; 5xx = worker trouble. Next one.
-      if (!res.ok) continue;
+      if (!res.ok) { reasons.push(`${base} ${res.status === 429 ? "busy" : `HTTP ${res.status}`}`); continue; }
       const out = (await res.json()) as ProxyResponse;
       // Apple is throttling that worker's IP right now; another IP may be fine.
-      if (out.status === 403) continue;
+      if (out.status === 403) { reasons.push(`${base} Apple 403`); continue; }
       return new Response(out.body, { status: out.status, headers: out.contentType ? { "content-type": out.contentType } : undefined });
-    } catch {
+    } catch (err) {
       // Down, unreachable or timed out.
+      reasons.push(`${base} ${(err as Error)?.name === "TimeoutError" ? "timeout" : "unreachable"}`);
     }
   }
+  logFallback(reasons);
   return null;
 }
 

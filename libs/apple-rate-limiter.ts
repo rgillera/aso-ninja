@@ -57,5 +57,58 @@ export function createQueue(gapMs: number): Queue {
   return enqueue;
 }
 
-export const enqueueAppleRequest = createQueue(GAP_MS);
+// Token bucket for the iTunes search queue: a token comes back every
+// refillMs (up to capacity), and each request spends one. "low" requests only
+// run when the bucket is full, so background jobs keep the old one-per-gap
+// pace, while the reserved token lets a "high" (user) request start at once,
+// alongside whatever is in flight, instead of waiting out a job plus its gap.
+// Over any minute that's at most capacity + 60s/refillMs requests (2 + ~17 =
+// ~19 at 3.5s), still under Apple's ~20/min.
+export function createTokenQueue({ refillMs, capacity, reserveForHigh }: { refillMs: number; capacity: number; reserveForHigh: number }): Queue {
+  const waiting: Record<Priority, (() => Promise<void>)[]> = { high: [], low: [] };
+  let tokens = capacity;
+  let lastRefill = Date.now();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  function refill() {
+    const now = Date.now();
+    if (tokens >= capacity) { lastRefill = now; return; }
+    const earned = Math.floor((now - lastRefill) / refillMs);
+    if (earned > 0) {
+      tokens = Math.min(capacity, tokens + earned);
+      lastRefill = tokens >= capacity ? now : lastRefill + earned * refillMs;
+    }
+  }
+
+  function take(job: () => Promise<void>) {
+    if (tokens >= capacity) lastRefill = Date.now(); // refill clock starts now
+    tokens--;
+    void job();
+  }
+
+  function pump() {
+    refill();
+    for (;;) {
+      if (waiting.high.length && tokens >= 1) take(waiting.high.shift()!);
+      else if (waiting.low.length && tokens >= 1 + reserveForHigh) take(waiting.low.shift()!);
+      else break;
+    }
+    if ((waiting.high.length || waiting.low.length) && !timer) {
+      const wait = Math.max(10, refillMs - (Date.now() - lastRefill));
+      timer = setTimeout(() => { timer = null; pump(); }, wait);
+    }
+  }
+
+  const enqueue = (<T>(fn: () => Promise<T>, priority: Priority = "low"): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      waiting[priority].push(async () => {
+        try { resolve(await fn()); } catch (err) { reject(err); }
+      });
+      pump();
+    })) as Queue;
+  enqueue.pending = (priority) => waiting[priority].length;
+  return enqueue;
+}
+
+export const enqueueAppleRequest = createTokenQueue({ refillMs: GAP_MS, capacity: 2, reserveForHigh: 1 });
 export const enqueueAppleHintsRequest = createQueue(HINTS_GAP_MS);
