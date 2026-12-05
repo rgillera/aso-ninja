@@ -15,6 +15,7 @@ import {
   ClipboardDocumentCheckIcon,
   LinkIcon,
   EnvelopeIcon,
+  ServerStackIcon,
 } from "@heroicons/react/24/outline";
 
 const adminLinks: { label: string; href: string; icon: typeof UsersIcon }[] = [
@@ -26,6 +27,7 @@ const adminLinks: { label: string; href: string; icon: typeof UsersIcon }[] = [
   { label: "Quick Audit", href: "/admin/quick-audit", icon: ClipboardDocumentCheckIcon },
   { label: "Bundle Links", href: "/admin/bundles", icon: LinkIcon },
   { label: "Dev Contacts", href: "/admin/contacts", icon: EnvelopeIcon },
+  { label: "Workers", href: "/admin/workers", icon: ServerStackIcon },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {

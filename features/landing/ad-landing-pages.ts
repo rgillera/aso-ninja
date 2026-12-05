@@ -67,7 +67,7 @@ export const AD_LANDING_PAGES: AdLandingPage[] = [
         ["History", "12 months", "6 months (1 year on Pro+)"],
       ],
       theyWin:
-        "AppTweak has a far larger dataset, daily rankings, and market-wide intelligence. If you report long-term trends across a big portfolio, it's worth the price. AppASO's tracked rankings refresh at least weekly.",
+        "AppTweak has a far larger dataset and market-wide intelligence. If you report long-term trends across a big portfolio, it's worth the price. AppASO's tracked rankings refresh daily on Pro and above, weekly on Free.",
     },
   },
   {
@@ -92,7 +92,7 @@ export const AD_LANDING_PAGES: AdLandingPage[] = [
         ["Competitors per app", "15", "5 (8 on Pro+)"],
       ],
       theyWin:
-        "MobileAction goes much deeper on Apple Search Ads campaign management and tracks more competitors per app. If paid UA is central to your growth, it earns its price. AppASO focuses on organic ASO, and its tracked rankings refresh at least weekly.",
+        "MobileAction goes much deeper on Apple Search Ads campaign management and tracks more competitors per app. If paid UA is central to your growth, it earns its price. AppASO focuses on organic ASO, with tracked rankings refreshed daily on Pro and above.",
     },
   },
 ];

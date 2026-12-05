@@ -23,7 +23,7 @@ const STEPS = [
     n: 3,
     label: "Monitor",
     title: "See exactly where you stand",
-    description: "We check your rank weekly and plot the history, so you always know whether you're climbing, falling, or holding steady.",
+    description: "We check your rank daily on Pro and above (weekly on Free) and plot the history, so you always know whether you're climbing, falling, or holding steady.",
     visual: <RankChartDemo />,
     // Visual on the left so the side-by-side rows zigzag instead of
     // stacking every demo down the same edge.

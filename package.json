@@ -6,7 +6,9 @@
     "dev": "next dev -p 3010",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "worker:build": "node worker/build.mjs",
+    "worker:dev": "node worker/build.mjs && node --env-file=.env.local worker/dist/worker.cjs"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
@@ -35,6 +37,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
     "tailwindcss": "^4",

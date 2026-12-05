@@ -6,7 +6,7 @@ import { BUNDLES, type BundleOffer, type BundlePlan } from "@/libs/stripe/bundle
 // BUNDLES and PLANS so they never drift from what checkout charges.
 
 const HIGHLIGHTS: Record<BundlePlan, string> = {
-  pro: "1,000 keywords with relevancy and opportunity scoring, unlimited apps and countries, 5 competitors per app, the Keyword Inspector with estimated searches, impressions and downloads, AI keyword suggestions, and 6 months of history",
+  pro: "1,000 keywords with daily rank tracking and relevancy and opportunity scoring, unlimited apps and countries, 5 competitors per app, the Keyword Inspector with estimated searches, impressions and downloads, AI keyword suggestions, and 6 months of history",
   pro_plus: "everything in Pro, plus 5,000 keywords, 4 workspaces with 6 seats each, the keyword simulator, ranked keywords, 8 competitors per app, and a full year of history",
 };
 

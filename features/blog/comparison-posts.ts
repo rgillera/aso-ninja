@@ -6,7 +6,8 @@ import type { BlogPost } from "./posts";
 // mirror features/subscription/plans.ts; update both together when pricing
 // changes. Keep the "where they win" sections honest: AppASO's volume is a
 // score based on live App Store and Google Play search suggestions, and
-// tracked rankings refresh at least weekly, not daily.
+// tracked rankings refresh daily on Pro and above (incl. the signup Pro
+// trial), weekly on Free.
 
 const SIGNUP_CTA = {
   type: "cta" as const,
@@ -99,7 +100,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
       { type: "heading", text: "Where AppTweak is still the better choice" },
       {
         type: "paragraph",
-        text: "Be honest with yourself about what you need. AppTweak has years of historical data, market-wide intelligence, and a much larger dataset behind it. AppASO's tracked rankings refresh at least once a week rather than daily, and history goes back 6 months on Pro. If you manage a large portfolio, report to stakeholders on long-term trends, or need market intelligence beyond your own keywords, AppTweak's depth is worth the price.",
+        text: "Be honest with yourself about what you need. AppTweak has years of historical data, market-wide intelligence, and a much larger dataset behind it. AppASO's tracked rankings refresh daily on Pro and above (weekly on Free), and history goes back 6 months on Pro. If you manage a large portfolio, report to stakeholders on long-term trends, or need market intelligence beyond your own keywords, AppTweak's depth is worth the price.",
       },
       {
         type: "paragraph",
@@ -179,7 +180,6 @@ export const COMPARISON_POSTS: BlogPost[] = [
           "Apple Search Ads campaign management and ad intelligence are core to MobileAction. AppASO Pro includes ASA and market intelligence features, but MobileAction goes much deeper on paid UA.",
           "More competitors per app: 10 on Basic and 15 on Pro, versus 5 on AppASO Pro and 8 on Pro+.",
           "Longer-established datasets and ad creative insights across 40+ ad networks on Enterprise.",
-          "AppASO's tracked rankings refresh at least weekly, not daily.",
         ],
       },
       { type: "heading", text: "AppASO plans at a glance" },
@@ -239,7 +239,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
           ["Relevancy scoring", "All plans", "Pro and up (1,000 keywords on Pro, 5,000 on Pro+)"],
           ["Downloads per keyword", "From Grow ($249/mo)", "From Pro ($49/mo), based on your connected store account's real totals"],
           ["Historical data", "6 months to all time", "1 month free, 6 months Pro, 1 year Pro+"],
-          ["Rank tracking", "Included", "Refreshed at least weekly, plus on demand"],
+          ["Rank tracking", "Included", "Daily on Pro and above, weekly on Free, plus on demand"],
           ["ASO certification", "ASO with AppTweak course & certification", "Free overview course, certification exam on Pro"],
         ],
       },
@@ -316,7 +316,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
           ["Relevancy scoring", "Not listed on ASO plans", "Pro and up (1,000 keywords on Pro)"],
           ["Competitors per app", "3 Lite, 10 Basic, 15 Pro", "5 Pro, 8 Pro+"],
           ["Apple Search Ads tooling", "Core strength, with ad intelligence", "ASA & market intelligence on Pro"],
-          ["Rank tracking", "Included", "Refreshed at least weekly, plus on demand"],
+          ["Rank tracking", "Included", "Daily on Pro and above, weekly on Free, plus on demand"],
         ],
       },
       { type: "heading", text: "The verdict" },
@@ -372,7 +372,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
       {
         type: "bullets",
         items: [
-          "Daily rank tracking for every tracked keyword. AppASO refreshes tracked rankings at least weekly, plus whenever you research a keyword.",
+          "Daily rank tracking from the $29/mo Indie plan. AppASO tracks ranks daily from Pro ($49/mo) and weekly on Free, plus whenever you research a keyword.",
           "Unlimited historical data, versus 6 months on AppASO Pro and 1 year on Pro+.",
           "A REST API, CLI, and MCP access for developers who want to script their ASO.",
           "Unlimited competitors on the Indie plan.",
@@ -399,7 +399,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
         type: "faq",
         items: [
           { question: "How much does Sonar cost?", answer: "As of October 2026, Sonar's Indie plan costs $29/mo or $290/yr for 10 apps and 2,500 keywords, and the Agency plan costs $149/mo for 50 apps and 10,000 keywords. A 7-day free trial is available." },
-          { question: "Which tool tracks rankings more often?", answer: "Sonar tracks rankings daily. AppASO refreshes tracked rankings at least once a week, plus whenever you research a keyword." },
+          { question: "Which tool tracks rankings more often?", answer: "Both track rankings daily. Sonar includes it from $29/mo; AppASO from Pro ($49/mo), and weekly on Free, plus whenever you research a keyword." },
         ],
       },
       SIGNUP_CTA,
@@ -434,7 +434,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
           ["How you use it", "Native Mac app (macOS 14+)", "Web app, works on any OS"],
           ["Keywords and apps", "Unlimited", "100 keywords free, 1,000 on Pro; unlimited apps on Pro"],
           ["Popularity data", "Apple Search Ads popularity", "Based on live App Store and Google Play search suggestions"],
-          ["Rank tracking", "Daily", "At least weekly, plus on demand"],
+          ["Rank tracking", "Daily", "Daily on Pro and above, weekly on Free, plus on demand"],
           ["Relevancy scoring", "No", "Yes"],
           ["Downloads per keyword", "No", "Yes, on Pro"],
           ["Team access", "Single Mac license", "3 seats on Pro"],
@@ -518,7 +518,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
       },
       {
         type: "paragraph",
-        text: "Where it falls short: tracked rankings refresh at least weekly rather than daily, and Pro keeps 6 months of history.",
+        text: "Where it falls short: daily rank tracking needs Pro (Free checks weekly), and Pro keeps 6 months of history.",
       },
       { type: "heading", text: "2. Sonar" },
       {

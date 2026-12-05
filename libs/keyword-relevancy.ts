@@ -1,5 +1,4 @@
 import { createClient } from "@/libs/supabase/server";
-import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
 import { generateText, embedText, embedTexts } from "@/libs/gemini";
 import { extractIosSubtitle } from "@/libs/store/appstore";
 import { playLang } from "@/libs/store/play-language";
@@ -18,7 +17,10 @@ export type AppMeta = {
 
 export type RelevancyResult = { score: number; intentThemeId: string | null };
 
-export type RawIosApp = { trackId: number; trackName: string; userRatingCount: number; artworkUrl: string };
+// Moved to a Next-free module so the store worker can bundle it.
+import type { RawIosApp } from "@/libs/store/ios-search";
+export type { RawIosApp };
+export { searchIosLive } from "@/libs/store/ios-search";
 
 // ── Embedding (Gemini) ────────────────────────────────────────────────────────
 
@@ -578,23 +580,3 @@ export async function getCachedIosSearch(
   return (data?.raw_apps as RawIosApp[] | null) ?? null;
 }
 
-// Live iTunes search, no persistence — callers that need to write results
-// into keyword_volume_history/keyword_rankings_history do so themselves
-// (see persistIosSearch in app/api/keywords/metrics/route.ts).
-// device "ipad" searches the iPad store instead (entity=iPadSoftware): only
-// for ranking iPad-only apps, never for the shared volume/rankings snapshot.
-export async function searchIosLive(term: string, country: string, device: "iphone" | "ipad" = "iphone"): Promise<RawIosApp[] | "rate_limited" | null> {
-  const entity = device === "ipad" ? "iPadSoftware" : "software";
-  const searchUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=200&country=${country}`;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const searchRes = await enqueueAppleRequest(() => fetch(searchUrl, { cache: "no-store" } as any));
-  if (!searchRes.ok) return searchRes.status === 403 ? "rate_limited" : null;
-  const searchData = await searchRes.json();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((searchData.results ?? []) as any[]).map((a) => ({
-    trackId: a.trackId ?? 0,
-    trackName: a.trackName ?? "",
-    userRatingCount: a.userRatingCount ?? 0,
-    artworkUrl: a.artworkUrl512 ?? a.artworkUrl100 ?? "",
-  }));
-}
