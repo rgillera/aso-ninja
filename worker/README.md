@@ -25,7 +25,9 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
   Vercel `refresh-keywords` cron runs. That cron stays as a fallback: once a term
   has today's rank it isn't stale, so the cron skips it.
 - On an Apple 403 the iOS lane hands its batch back and pauses (60s, doubling,
-  max 15 min). Failures go to `keyword_refresh_failures` (same backoff as before).
+  max 15 min). Failures go to `keyword_refresh_failures` (same backoff as before),
+  and today's failed keyword jobs are requeued after 2h, up to 3 tries a day.
+  The reason for each failure is in the pm2 log (`[refresh] ... failed: ...`).
 - Rank-change pushes are sent when a lane runs out of work, or every 30 min.
 - **User-search proxy** (`worker/proxy.ts`): each worker also serves
   `POST :8787/fetch` for Vercel. Every iTunes search (`itunes.apple.com/search`)

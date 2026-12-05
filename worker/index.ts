@@ -46,6 +46,11 @@ const MARKET_GAP_MS = 2_000;
 // Metadata snapshots (Pro timeline): every stale listing, once a day. The
 // cap only guards against a runaway query.
 const METADATA_MAX_PER_DAY = 20_000;
+// Same-day retry for failed keyword refreshes: requeued once this long has
+// passed since the failure (same 2h as the first keyword_refresh_failures
+// backoff step), until a job has been tried this many times today.
+const RANK_RETRY_AFTER_MS = 2 * 60 * 60_000;
+const RANK_MAX_ATTEMPTS = 3;
 // Contact jobs queued per day (one Play app() call each, on the Android lane).
 // Queued 1,000 per 15-min enqueue (the API row cap), so the full amount is
 // in the queue about 2.5 hours into the day.
@@ -174,11 +179,34 @@ async function enqueueMarket() {
   }
 }
 
+// Puts today's failed keyword jobs back in the queue (priority unchanged, so
+// daily terms still go first). Without this a Pro keyword that failed once
+// would wait for tomorrow's queue; the Vercel cron only picks up terms 7+
+// days stale. Every worker runs it; the update is the same either way.
+async function requeueFailedRank() {
+  const { data, error } = await supabase
+    .from("store_jobs")
+    .update({ status: "queued", error: null, finished_at: null })
+    .eq("kind", "rank_refresh")
+    .eq("run_date", today())
+    .eq("status", "failed")
+    .lt("attempts", RANK_MAX_ATTEMPTS)
+    .lt("finished_at", new Date(Date.now() - RANK_RETRY_AFTER_MS).toISOString())
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (data?.length) console.log(`[enqueue] retrying ${data.length} failed keyword job(s)`);
+}
+
 async function enqueueDaily() {
   const { data, error } = await supabase.rpc("enqueue_daily_rank_jobs");
   lastEnqueue = { at: new Date().toISOString(), inserted: (data as number | null) ?? null, error: error?.message ?? null };
   if (error) console.error("[enqueue] failed", error.message);
   else if (data) console.log(`[enqueue] queued ${data} job(s)`);
+  try {
+    await requeueFailedRank();
+  } catch (err) {
+    console.error("[enqueue] keyword retry failed", (err as Error).message);
+  }
   try {
     await enqueueMetadata();
   } catch (err) {

@@ -226,6 +226,7 @@ export async function refreshKeyword(
 
       if (!res.ok) {
         if (res.status === 403) return "rate_limited";
+        console.warn(`[refresh] ios "${term}" (${country}) failed: Apple HTTP ${res.status}`);
         await recordCheckFailure(supabase, term, store, country);
         return "failed";
       }
@@ -322,8 +323,14 @@ export async function refreshKeyword(
       await clearCheckFailure(supabase, term, store, country);
       return "ok";
     }
+    console.warn(`[refresh] "${term}" (${country}) failed: unknown store "${store}"`);
     return "failed";
-  } catch {
+  } catch (err) {
+    // Shows up in the worker's pm2 logs (and Vercel's for the cron), since
+    // keyword_refresh_failures only keeps a count.
+    const e = err as Error & { cause?: { code?: string; message?: string } };
+    const detail = [e?.name, e?.message, e?.cause?.code ?? e?.cause?.message].filter(Boolean).join(": ");
+    console.warn(`[refresh] ${store} "${term}" (${country}) failed: ${detail || String(err)}`);
     await recordCheckFailure(supabase, term, store, country);
     return "failed";
   }
