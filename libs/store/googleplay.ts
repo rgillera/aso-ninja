@@ -216,13 +216,23 @@ async function fetchAndroidTopChartsImpl(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const api: any = gplay.default ?? gplay;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const results: any[] = await api.list({
-    collection: api.collection[ANDROID_COLLECTION[chart]],
-    category: categoryId ? api.category[categoryId] : api.category.APPLICATION,
-    country: country.toLowerCase(),
-    lang: playLang(country),
-    num: limit,
-  });
+  let results: any[];
+  try {
+    results = await api.list({
+      collection: api.collection[ANDROID_COLLECTION[chart]],
+      category: categoryId ? api.category[categoryId] : api.category.APPLICATION,
+      country: country.toLowerCase(),
+      lang: playLang(country),
+      num: limit,
+    });
+  } catch (err) {
+    // An empty chart (e.g. paid Beauty, Dating, Shopping: Play has no paid
+    // apps there) has no app list in the response, and google-play-scraper
+    // 10.x then crashes running R.map over undefined. That is "no apps", not
+    // a failed fetch; anything else (blocked, network) still throws.
+    if (err instanceof TypeError && err.message.includes("fantasy-land/map")) return [];
+    throw err;
+  }
 
   const genreLabel = categoryId ? (ANDROID_CATEGORY_MAP[categoryId] ?? "") : "";
 
