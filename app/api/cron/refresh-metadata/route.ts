@@ -38,15 +38,19 @@ export async function GET(req: Request) {
 
   let recorded = 0;
   let failed = 0;
+  let removed = 0;
 
   for (const listing of eligible as MetadataListing[]) {
-    if ((await refreshListingMetadata(supabase, listing)) === "ok") recorded++;
+    const result = await refreshListingMetadata(supabase, listing);
+    if (result === "ok") recorded++;
+    else if (result === "removed") removed++;
     else failed++;
   }
 
   return NextResponse.json({
     recorded,
     failed,
+    removed,
     eligible: eligible.length,
   });
 }

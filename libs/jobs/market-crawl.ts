@@ -3,6 +3,7 @@ import { fetchTopCharts } from "@/libs/store/appstore";
 import { fetchAndroidTopCharts } from "@/libs/store/googleplay";
 import { IOS_CATEGORIES, ANDROID_CATEGORIES } from "@/libs/categories";
 import type { ChartApp } from "@/libs/contracts";
+import { fetchAndSaveContact, markContactAttempted } from "@/libs/jobs/market-contact";
 
 // Market Intelligence chart crawl, shared by the store worker (one
 // market_chart job per combo, every combo every day) and the
@@ -93,13 +94,56 @@ export function comboLabel(c: Combo): string {
   return `${c.store}/${c.country}/${c.chart}/${c.category ?? "all"}`;
 }
 
+// New Android apps get their developer contact (email, website, privacy
+// policy) fetched right after the chart adds them, so they don't wait for the
+// daily market_contact backfill. Capped per chart so one job stays short (the
+// worker claims 10 at a time and requeues anything running past 15 min); the
+// rest stay pending and the backfill picks them up.
+const INLINE_CONTACTS_MAX = 30;
+const INLINE_CONTACT_GAP_MS = 1_000;
+// Same rule as the backfill: Play returning nothing for this many apps in a
+// row is throttling, not removed listings. Stop and leave them pending.
+const INLINE_CONTACT_MISSES_BEFORE_STOP = 8;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function fetchNewContacts(supabase: SupabaseClient<any, any, any>, rows: { id: string; store_id: string; contact_fetched_at: string | null }[], country: string) {
+  const pending = rows.filter((r) => !r.contact_fetched_at).slice(0, INLINE_CONTACTS_MAX);
+  let fetched = 0;
+  let misses = 0;
+  const missed: string[] = [];
+  for (const app of pending) {
+    const result = await fetchAndSaveContact(supabase, { id: app.id, store_id: app.store_id, last_country: country });
+    if (result.status === "missing") {
+      missed.push(app.id);
+      if (++misses >= INLINE_CONTACT_MISSES_BEFORE_STOP) return fetched;
+    } else {
+      // A lone miss before a success was a removed listing, as in the backfill.
+      for (const id of missed) await markContactAttempted(supabase, id);
+      missed.length = 0;
+      misses = 0;
+      if (result.status === "ok") fetched++;
+    }
+    await new Promise((r) => setTimeout(r, INLINE_CONTACT_GAP_MS));
+  }
+  return fetched;
+}
+
 // Fetches one chart and upserts its apps into market_apps. null = the chart
 // fetch failed; otherwise the number of rows written (0 for an empty chart).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function crawlCombo(supabase: SupabaseClient<any, any, any>, combo: Combo): Promise<{ rows: number } | { error: string }> {
+// contacts: also fetch developer contacts for Android apps that don't have
+// one yet (the store worker turns this on; the manual cron route doesn't).
+export async function crawlCombo(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, any, any>, combo: Combo, { contacts = false }: { contacts?: boolean } = {},
+): Promise<{ rows: number; contacts: number } | { error: string }> {
   const apps = await fetchCombo(combo);
   if (!apps) return { error: "chart fetch failed" };
-  if (apps.length === 0) return { rows: 0 };
-  const { error } = await supabase.from("market_apps").upsert(apps.map((a) => toRow(a, combo)), { onConflict: "store,store_id" });
-  return error ? { error: `db: ${error.message}` } : { rows: apps.length };
+  if (apps.length === 0) return { rows: 0, contacts: 0 };
+  const { data, error } = await supabase
+    .from("market_apps")
+    .upsert(apps.map((a) => toRow(a, combo)), { onConflict: "store,store_id" })
+    .select("id, store_id, contact_fetched_at");
+  if (error) return { error: `db: ${error.message}` };
+  const fetched = contacts && combo.store === "android" && data?.length ? await fetchNewContacts(supabase, data, combo.country) : 0;
+  return { rows: apps.length, contacts: fetched };
 }

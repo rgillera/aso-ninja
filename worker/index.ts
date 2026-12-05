@@ -21,7 +21,9 @@ type Store = "ios" | "android";
 type Kind = "rank_refresh" | "market_chart" | "market_contact" | "metadata_refresh";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Job = { id: number; kind: Kind; term: string; store: Store; country: string; payload: any };
-type Outcome = "ok" | "failed" | "rate_limited";
+// "skipped": nothing to do, not a failure (a metadata listing that's gone
+// from the store). Stored as status skipped with the reason in error.
+type Outcome = "ok" | "failed" | "rate_limited" | "skipped";
 
 const WORKER_ID = process.env.WORKER_ID || os.hostname();
 const VERSION = process.env.WORKER_VERSION || "dev";
@@ -52,9 +54,13 @@ const METADATA_MAX_PER_DAY = 20_000;
 const RANK_RETRY_AFTER_MS = 2 * 60 * 60_000;
 const RANK_MAX_ATTEMPTS = 3;
 // Contact jobs queued per day (one Play app() call each, on the Android lane).
-// Queued 1,000 per 15-min enqueue (the API row cap), so the full amount is
-// in the queue about 2.5 hours into the day.
-const CONTACTS_PER_DAY = 10_000;
+// Was 10,000, which both droplets cleared in ~3 hours with no throttling and
+// then sat idle; this is a guard against a runaway query, not a pace. Play
+// throttling is handled by CONTACT_MISSES_BEFORE_PAUSE.
+const CONTACTS_PER_DAY = 50_000;
+// Pause after a contact job. One app() call, vs a keyword job's search plus
+// five detail lookups, so it doesn't need ANDROID_GAP_MS.
+const CONTACT_GAP_MS = 600;
 // Play returning nothing for this many apps in a row means it's throttling us
 // (same rule as the old cron): pause the lane instead of marking them.
 const CONTACT_MISSES_BEFORE_PAUSE = 8;
@@ -161,21 +167,25 @@ async function enqueueMarket() {
   const { count: contacts } = await supabase.from("store_jobs").select("id", { count: "exact", head: true })
     .eq("kind", "market_contact").eq("run_date", today());
   const room = CONTACTS_PER_DAY - (contacts ?? 0);
-  if (room > 0) {
+  // Paged: the API returns at most 1,000 rows per request, which used to cap
+  // each 15-min enqueue at 1,000 jobs. Apps already queued today come back
+  // too (still pending) and are ignored by insertJobs.
+  for (let from = 0; from < room; from += 1_000) {
     const { data: pending, error } = await supabase
       .from("market_apps")
       .select("id, store_id, last_country")
       .eq("store", "android")
       .is("contact_fetched_at", null)
       .order("last_seen_at", { ascending: false })
-      .limit(room);
+      .order("id")
+      .range(from, Math.min(from + 1_000, room) - 1);
     if (error) throw new Error(error.message);
-    if (pending?.length) {
-      await insertJobs(pending.map((a) => ({
-        kind: "market_contact", term: a.id, store: "android", country: (a.last_country ?? "US").toLowerCase(),
-        priority: -3, payload: { store_id: a.store_id, last_country: a.last_country },
-      })));
-    }
+    if (!pending?.length) break;
+    await insertJobs(pending.map((a) => ({
+      kind: "market_contact", term: a.id, store: "android", country: (a.last_country ?? "US").toLowerCase(),
+      priority: -3, payload: { store_id: a.store_id, last_country: a.last_country },
+    })));
+    if (pending.length < 1_000) break;
   }
 }
 
@@ -238,7 +248,7 @@ async function heartbeat() {
   if (error) console.error("[heartbeat] failed", error.message);
 }
 
-async function finishJob(job: Job, status: "done" | "failed", error: string | null = null) {
+async function finishJob(job: Job, status: "done" | "failed" | "skipped", error: string | null = null) {
   await supabase
     .from("store_jobs")
     .update({ status, error, finished_at: new Date().toISOString(), locked_by: null, locked_at: null })
@@ -261,17 +271,22 @@ async function runJob(job: Job): Promise<{ outcome: Outcome; error?: string }> {
 
   if (job.kind === "metadata_refresh") {
     const result = await refreshListingMetadata(supabase, job.payload as MetadataListing);
-    return result === "ok" ? { outcome: "ok" } : { outcome: "failed", error: "metadata fetch failed" };
+    return result === "ok" ? { outcome: "ok" }
+      : result === "removed" ? { outcome: "skipped", error: "app no longer on the store" }
+      : { outcome: "failed", error: "metadata fetch failed" };
   }
 
   if (job.kind === "market_chart") {
     const combo: Combo = { store: job.store, country: job.country.toUpperCase(), chart: job.payload?.chart, category: job.payload?.category ?? null };
-    const result = await crawlCombo(supabase, combo);
+    const result = await crawlCombo(supabase, combo, { contacts: true });
     await sleepUnlessStopping(MARKET_GAP_MS);
     return "error" in result ? { outcome: "failed", error: result.error } : { outcome: "ok" };
   }
 
-  // market_contact
+  // market_contact. The chart crawl may have fetched it since this job was
+  // queued (new apps get theirs right away): don't ask Play twice.
+  const { data: current } = await supabase.from("market_apps").select("contact_fetched_at").eq("id", job.term).maybeSingle();
+  if (current?.contact_fetched_at) return { outcome: "ok" };
   const result = await fetchAndSaveContact(supabase, { id: job.term, store_id: job.payload?.store_id, last_country: job.payload?.last_country ?? null });
   if (result.status === "missing") {
     contactMisses++;
@@ -381,6 +396,8 @@ async function runSlot(store: Store, slot: number) {
         if (isRank) lane.done++; else lane.marketDone++;
         ctl.pauseMs = PAUSE_MIN_MS;
         await finishJob(job, "done");
+      } else if (outcome === "skipped") {
+        await finishJob(job, "skipped", jobError ?? null);
       } else if (outcome === "failed") {
         if (isRank) lane.failed++; else lane.marketFailed++;
         await finishJob(job, "failed", jobError ?? "refresh failed (recorded in keyword_refresh_failures)");
@@ -404,7 +421,7 @@ async function runSlot(store: Store, slot: number) {
         break;
       }
 
-      if (store === "android") await sleepUnlessStopping(ANDROID_GAP_MS);
+      if (store === "android") await sleepUnlessStopping(job.kind === "market_contact" ? CONTACT_GAP_MS : ANDROID_GAP_MS);
       // Speed for the capacity check: time between keyword completions while
       // the lane is busy, i.e. per-keyword time at this lane's real
       // throughput with all its slots working (what workerCapacity.ts turns

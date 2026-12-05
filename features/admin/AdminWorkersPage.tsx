@@ -559,7 +559,9 @@ function MarketJobsPanel({ kinds }: { kinds: KindSummaryRow[] }) {
             const total = count(kind, store);
             const done = count(kind, store, "done");
             const failedN = count(kind, store, "failed");
-            const pct = total ? Math.round(((done + failedN) / total) * 100) : 0;
+            // Listings gone from the store (metadata jobs): nothing to fetch, not a failure.
+            const removedN = count(kind, store, "skipped");
+            const pct = total ? Math.round(((done + failedN + removedN) / total) * 100) : 0;
             return (
               <div key={`${kind}-${store}`} className="bg-[#141417] light:bg-white px-5 py-3.5">
                 <div className="flex items-center gap-2 text-xs">
@@ -569,11 +571,12 @@ function MarketJobsPanel({ kinds }: { kinds: KindSummaryRow[] }) {
                 </div>
                 <div className="mt-2 h-1.5 rounded-full bg-white/[0.06] light:bg-black/[0.06] overflow-hidden flex">
                   <div className="bg-emerald-500" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                  <div className="bg-gray-500" style={{ width: `${total ? (removedN / total) * 100 : 0}%` }} />
                   <div className="bg-red-500" style={{ width: `${total ? (failedN / total) * 100 : 0}%` }} />
                 </div>
                 <p className="mt-2 text-[11px] text-gray-500 tabular-nums">
                   {total
-                    ? `${done.toLocaleString()} done · ${failedN.toLocaleString()} failed · ${(count(kind, store, "queued") + count(kind, store, "running")).toLocaleString()} left`
+                    ? `${done.toLocaleString()} done${removedN ? ` · ${removedN.toLocaleString()} no longer on store` : ""} · ${failedN.toLocaleString()} failed · ${(count(kind, store, "queued") + count(kind, store, "running")).toLocaleString()} left`
                     : "Nothing queued today"}
                 </p>
                 <p className="text-[11px] text-gray-600 light:text-gray-400">{note}</p>
