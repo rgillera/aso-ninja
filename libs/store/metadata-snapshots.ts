@@ -1,4 +1,4 @@
-import { createClient } from "@/libs/supabase/server";
+import type { createClient } from "@/libs/supabase/server";
 import type { StoreData } from "@/libs/contracts";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;

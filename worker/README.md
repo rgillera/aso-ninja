@@ -37,14 +37,22 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
   directly from Vercel as before. Requests are HMAC-signed (timestamp + body),
   so the secret never crosses the network. The Vercel cron's searches never
   use the proxy (it's the fallback when workers are down).
-- The proxy also takes `itunes.apple.com/lookup` (app details) and
-  `apps.apple.com/{cc}/app/...id123` page scrapes, each on its own queue
-  (`appleFetch` in `libs/store/apple-search.ts`). Any other URL is refused.
+- The proxy also takes `itunes.apple.com/lookup` (app details),
+  `apps.apple.com/{cc}/app/...id123` page scrapes and App Store search
+  autocomplete hints (`search.itunes.apple.com`, keyword popularity), each on
+  its own queue (`appleFetch` in `libs/store/apple-search.ts`). Any other URL
+  is refused.
+- **Metadata snapshots** (`supabase/migrations/20261205000003_worker_metadata_jobs.sql`):
+  every listing `stale_metadata_apps` returns (Pro-and-above apps and their
+  competitors without today's snapshot) is queued as `metadata_refresh`
+  (`libs/jobs/metadata-refresh.ts`) at priority -1, after keyword refresh.
+  This replaces the hourly Vercel `refresh-metadata` cron (the route stays for
+  manual runs).
 - **Market Intelligence** (`supabase/migrations/20261205000002_worker_market_jobs.sql`):
   once a day the workers queue every chart combo (`market_chart`,
   `libs/jobs/market-crawl.ts`) and up to 3,000 Android developer contacts
-  (`market_contact`, `libs/jobs/market-contact.ts`). They run at lower
-  priority, after keyword jobs. This replaces the Vercel `crawl-market-apps`
+  (`market_contact`, `libs/jobs/market-contact.ts`). They run last
+  (priority -2 and -3), after keyword and metadata jobs. This replaces the Vercel `crawl-market-apps`
   and `backfill-market-contacts` crons (the routes stay for manual runs).
 - Code shared with Next.js may import `next/cache`: the build maps it to
   `worker/shims/next-cache.ts` (`unstable_cache` just calls through). Any other

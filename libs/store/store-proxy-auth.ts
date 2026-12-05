@@ -29,8 +29,9 @@ export function verifyProxyRequest(secret: string, timestamp: string | undefined
 //   search  itunes.apple.com/search  the ~20/min per-IP limit (token queue)
 //   lookup  itunes.apple.com/lookup  app details by id
 //   page    apps.apple.com/{cc}/app/...id123  store page scrapes
+//   hints   search.itunes.apple.com hints     search autocomplete (popularity)
 // Anything else is refused, so the endpoint can't be used as an open proxy.
-export type ProxyRoute = "search" | "lookup" | "page";
+export type ProxyRoute = "search" | "lookup" | "page" | "hints";
 
 export function proxyRouteFor(raw: string): ProxyRoute | null {
   try {
@@ -38,6 +39,7 @@ export function proxyRouteFor(raw: string): ProxyRoute | null {
     if (u.protocol !== "https:") return null;
     if (u.hostname === "itunes.apple.com") return u.pathname === "/search" ? "search" : u.pathname === "/lookup" ? "lookup" : null;
     if (u.hostname === "apps.apple.com" && /^\/[A-Za-z]{2}\/app\/(?:[^/]+\/)?id\d+\/?$/.test(u.pathname)) return "page";
+    if (u.hostname === "search.itunes.apple.com" && u.pathname === "/WebObjects/MZSearchHints.woa/wa/hints") return "hints";
     return null;
   } catch {
     return null;
@@ -49,5 +51,5 @@ export function isProxyableUrl(raw: string): boolean {
 }
 
 // Request headers the worker passes on to Apple (page scrapes send a browser
-// User-Agent); everything else is dropped.
-export const FORWARDED_HEADERS = ["user-agent", "accept", "accept-language"];
+// User-Agent, hints the storefront); everything else is dropped.
+export const FORWARDED_HEADERS = ["user-agent", "accept", "accept-language", "x-apple-store-front"];

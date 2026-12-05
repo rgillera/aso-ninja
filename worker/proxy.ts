@@ -10,7 +10,7 @@
 // GET /health  unauthenticated liveness check.
 
 import http from "node:http";
-import { enqueueAppleRequest, createQueue, type Queue } from "@/libs/apple-rate-limiter";
+import { enqueueAppleRequest, enqueueAppleHintsRequest, createQueue, type Queue } from "@/libs/apple-rate-limiter";
 import { PROXY_PATH, verifyProxyRequest, proxyRouteFor, FORWARDED_HEADERS, type ProxyRoute, type ProxyRequest, type ProxyResponse } from "@/libs/store/store-proxy-auth";
 
 // Each route has its own queue, so lookups and page scrapes never spend the
@@ -22,6 +22,9 @@ const ROUTES: Record<ProxyRoute, { queue: Queue; maxWaiting: number }> = {
   search: { queue: enqueueAppleRequest, maxWaiting: 1 },
   lookup: { queue: createQueue(1_000), maxWaiting: 4 },
   page: { queue: createQueue(500), maxWaiting: 4 },
+  // Same queue as the worker's own hints calls (keyword volume), so the IP
+  // has one hints pace. A keyword's popularity walk is ~8 hints in a row.
+  hints: { queue: enqueueAppleHintsRequest, maxWaiting: 4 },
 };
 const MAX_BODY_BYTES = 8 * 1024;
 
@@ -39,7 +42,7 @@ export type ProxyStats = {
 };
 
 const newRouteStats = (): RouteStats => ({ served: 0, busy: 0, upstream403: 0 });
-export const proxyStats: ProxyStats = { byRoute: { search: newRouteStats(), lookup: newRouteStats(), page: newRouteStats() }, served: 0, busy: 0, upstream403: 0, errors: 0, rejected: 0, avgWaitMs: null, lastServedAt: null };
+export const proxyStats: ProxyStats = { byRoute: { search: newRouteStats(), lookup: newRouteStats(), page: newRouteStats(), hints: newRouteStats() }, served: 0, busy: 0, upstream403: 0, errors: 0, rejected: 0, avgWaitMs: null, lastServedAt: null };
 
 function send(res: http.ServerResponse, status: number, payload: unknown) {
   const body = JSON.stringify(payload);
@@ -105,7 +108,7 @@ export function startProxyServer(port: number, secret: string): http.Server {
       proxyStats.avgWaitMs = proxyStats.avgWaitMs === null ? waitedMs : Math.round(proxyStats.avgWaitMs + 0.1 * (waitedMs - proxyStats.avgWaitMs));
       proxyStats.lastServedAt = new Date().toISOString();
       const u = new URL(parsed.url);
-      const what = route === "search" ? `"${u.searchParams.get("term")}"` : route === "lookup" ? `id ${u.searchParams.get("id")?.slice(0, 40)}` : u.pathname;
+      const what = route === "search" || route === "hints" ? `"${u.searchParams.get("term")}"` : route === "lookup" ? `id ${u.searchParams.get("id")?.slice(0, 40)}` : u.pathname;
       console.log(`[proxy] ${route} ${upstream.status} ${what} waited ${(waitedMs / 1000).toFixed(1)}s, total ${((Date.now() - queuedAt) / 1000).toFixed(1)}s`);
       send(res, 200, out);
     } catch (err) {

@@ -14,10 +14,11 @@ import { refreshKeyword, notifyRankChanges, type SignificantChange } from "@/lib
 import { startProxyServer, proxyStats } from "./proxy";
 import { buildCombos, comboLabel, crawlCombo, type Combo } from "@/libs/jobs/market-crawl";
 import { fetchAndSaveContact, markContactAttempted } from "@/libs/jobs/market-contact";
+import { refreshListingMetadata, type MetadataListing } from "@/libs/jobs/metadata-refresh";
 import type http from "node:http";
 
 type Store = "ios" | "android";
-type Kind = "rank_refresh" | "market_chart" | "market_contact";
+type Kind = "rank_refresh" | "market_chart" | "market_contact" | "metadata_refresh";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Job = { id: number; kind: Kind; term: string; store: Store; country: string; payload: any };
 type Outcome = "ok" | "failed" | "rate_limited";
@@ -42,6 +43,9 @@ const ANDROID_GAP_MS = 1_500;
 // only use lane time the daily rank jobs leave free. One chart is an RSS fetch
 // plus a ratings lookup; a short pause keeps them from bursting.
 const MARKET_GAP_MS = 2_000;
+// Metadata snapshots (Pro timeline): every stale listing, once a day. The
+// cap only guards against a runaway query.
+const METADATA_MAX_PER_DAY = 20_000;
 // Contact jobs queued per day (one Play app() call each, on the Android lane).
 const CONTACTS_PER_DAY = 3_000;
 // Play returning nothing for this many apps in a row means it's throttling us
@@ -76,7 +80,8 @@ type LaneState = {
   avgJobMs: number | null;
   busyMs: number;
   pausedMs: number;
-  // Market chart + contact jobs (done/failed above are keyword refresh only).
+  // Metadata, market chart and contact jobs (done/failed above are keyword
+  // refresh only).
   marketDone: number;
   marketFailed: number;
 };
@@ -118,6 +123,20 @@ async function insertJobs(rows: object[]) {
   }
 }
 
+// Every Pro-and-above listing (apps and competitors) without today's metadata
+// snapshot. Re-run every 15 min, so apps added during the day are picked up;
+// a listing already queued today is ignored, even if its job failed.
+async function enqueueMetadata() {
+  const { data, error } = await supabase.rpc("stale_metadata_apps", { p_today: today(), p_limit: METADATA_MAX_PER_DAY });
+  if (error) throw new Error(error.message);
+  const listings = (data ?? []) as MetadataListing[];
+  if (!listings.length) return;
+  await insertJobs(listings.map((l) => ({
+    kind: "metadata_refresh", term: `${l.store_id}|${l.bundle_id}`, store: l.store, country: (l.country ?? "US").toLowerCase(),
+    priority: -1, payload: l,
+  })));
+}
+
 // Every chart combo once a day, and up to CONTACTS_PER_DAY pending Android
 // contacts. Idempotent like the rank enqueue: duplicates for today are ignored.
 async function enqueueMarket() {
@@ -127,7 +146,7 @@ async function enqueueMarket() {
     const combos = buildCombos();
     await insertJobs(combos.map((c) => ({
       kind: "market_chart", term: comboLabel(c), store: c.store, country: c.country.toLowerCase(),
-      priority: -1, payload: { chart: c.chart, category: c.category },
+      priority: -2, payload: { chart: c.chart, category: c.category },
     })));
     console.log(`[enqueue] queued ${combos.length} market chart job(s)`);
   }
@@ -147,7 +166,7 @@ async function enqueueMarket() {
     if (pending?.length) {
       await insertJobs(pending.map((a) => ({
         kind: "market_contact", term: a.id, store: "android", country: (a.last_country ?? "US").toLowerCase(),
-        priority: -2, payload: { store_id: a.store_id, last_country: a.last_country },
+        priority: -3, payload: { store_id: a.store_id, last_country: a.last_country },
       })));
     }
   }
@@ -158,6 +177,11 @@ async function enqueueDaily() {
   lastEnqueue = { at: new Date().toISOString(), inserted: (data as number | null) ?? null, error: error?.message ?? null };
   if (error) console.error("[enqueue] failed", error.message);
   else if (data) console.log(`[enqueue] queued ${data} job(s)`);
+  try {
+    await enqueueMetadata();
+  } catch (err) {
+    console.error("[enqueue] metadata jobs failed", (err as Error).message);
+  }
   try {
     await enqueueMarket();
   } catch (err) {
@@ -205,6 +229,11 @@ let contactMisses = 0;
 async function runJob(job: Job): Promise<{ outcome: Outcome; error?: string }> {
   if (job.kind === "rank_refresh") return { outcome: await refreshKeyword(supabase, job, changes) };
 
+  if (job.kind === "metadata_refresh") {
+    const result = await refreshListingMetadata(supabase, job.payload as MetadataListing);
+    return result === "ok" ? { outcome: "ok" } : { outcome: "failed", error: "metadata fetch failed" };
+  }
+
   if (job.kind === "market_chart") {
     const combo: Combo = { store: job.store, country: job.country.toUpperCase(), chart: job.payload?.chart, category: job.payload?.category ?? null };
     const result = await crawlCombo(supabase, combo);
@@ -250,7 +279,9 @@ async function runLane(store: Store) {
       if (stopping) { await releaseJobs(jobs.slice(i)); break; }
 
       lane.current = job.kind === "rank_refresh" ? `${job.term} (${job.country})`
-        : job.kind === "market_chart" ? `chart ${job.term}` : `contact ${job.payload?.store_id ?? job.term}`;
+        : job.kind === "market_chart" ? `chart ${job.term}`
+        : job.kind === "metadata_refresh" ? `metadata ${job.payload?.store_id || job.payload?.bundle_id} (${job.country})`
+        : `contact ${job.payload?.store_id ?? job.term}`;
       const jobStartedAt = Date.now();
       const { outcome, error: jobError } = await runJob(job);
       lane.current = null;

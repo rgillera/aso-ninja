@@ -37,7 +37,7 @@ export type WorkerRow = {
     // User-search proxy (worker/proxy.ts); null when it's off on that worker.
     proxy?: {
       served: number; busy: number; upstream403: number; errors: number; rejected: number; avgWaitMs: number | null; lastServedAt: string | null;
-      byRoute?: Record<"search" | "lookup" | "page", { served: number; busy: number; upstream403: number }>;
+      byRoute?: Partial<Record<"search" | "lookup" | "page" | "hints", { served: number; busy: number; upstream403: number }>>;
     } | null;
   };
 };
@@ -233,7 +233,7 @@ export default function AdminWorkersPage({ workers, summary, failed, demand, kin
 
                     <p className="mt-2 text-[11px] text-gray-500">
                       {st.proxy
-                        ? `Apple requests for Vercel: ${st.proxy.served.toLocaleString()} served${st.proxy.byRoute ? ` (${st.proxy.byRoute.search.served} searches, ${st.proxy.byRoute.lookup.served} lookups, ${st.proxy.byRoute.page.served} pages)` : ""}, ${st.proxy.busy.toLocaleString()} sent elsewhere (busy), ${st.proxy.upstream403} Apple 403s${st.proxy.avgWaitMs !== null ? `, avg wait ${(st.proxy.avgWaitMs / 1000).toFixed(1)}s` : ""}${st.proxy.lastServedAt ? `, last ${ago(st.proxy.lastServedAt, now)}` : ""}${st.proxy.rejected ? `, ${st.proxy.rejected} rejected` : ""}`
+                        ? `Apple requests for Vercel: ${st.proxy.served.toLocaleString()} served${st.proxy.byRoute ? ` (${st.proxy.byRoute.search?.served ?? 0} searches, ${st.proxy.byRoute.lookup?.served ?? 0} lookups, ${st.proxy.byRoute.page?.served ?? 0} pages, ${st.proxy.byRoute.hints?.served ?? 0} hints)` : ""}, ${st.proxy.busy.toLocaleString()} sent elsewhere (busy), ${st.proxy.upstream403} Apple 403s${st.proxy.avgWaitMs !== null ? `, avg wait ${(st.proxy.avgWaitMs / 1000).toFixed(1)}s` : ""}${st.proxy.lastServedAt ? `, last ${ago(st.proxy.lastServedAt, now)}` : ""}${st.proxy.rejected ? `, ${st.proxy.rejected} rejected` : ""}`
                         : "User-search proxy off"}
                     </p>
                     <p className="mt-1 text-[11px] text-gray-500">
@@ -537,12 +537,13 @@ function finishLabel(iso: string, now: number): string {
 }
 
 const MARKET_KINDS = [
+  { kind: "metadata_refresh", label: "App metadata", stores: ["ios", "android"] as const, note: "Pro timeline snapshot, every app and competitor" },
   { kind: "market_chart", label: "Market charts", stores: ["ios", "android"] as const, note: "Every chart, category and country, once a day" },
   { kind: "market_contact", label: "Developer contacts", stores: ["android"] as const, note: "Up to 3,000 Android apps a day" },
 ];
 
-// Market Intelligence jobs the workers run in time left over from rank
-// refresh (lower priority), from store_jobs_kind_summary.
+// Metadata snapshots and Market Intelligence jobs the workers run in time
+// left over from rank refresh (lower priority), from store_jobs_kind_summary.
 function MarketJobsPanel({ kinds }: { kinds: KindSummaryRow[] }) {
   const count = (kind: string, store: string, status?: string) =>
     kinds.filter((k) => k.kind === kind && k.store === store && (!status || k.status === status)).reduce((n, k) => n + Number(k.jobs), 0);
@@ -550,9 +551,9 @@ function MarketJobsPanel({ kinds }: { kinds: KindSummaryRow[] }) {
   return (
     <div className="rounded-2xl bg-[#141417] light:bg-white overflow-hidden shadow-lg shadow-black/20">
       <div className="px-5 py-3 border-b border-white/[0.07] light:border-black/[0.08] text-sm font-medium text-white light:text-gray-900">
-        Market Intelligence today <span className="text-xs font-normal text-gray-500">· runs after keyword refresh</span>
+        Background jobs today <span className="text-xs font-normal text-gray-500">· run after keyword refresh</span>
       </div>
-      <div className="grid gap-px bg-white/[0.05] light:bg-black/[0.06] sm:grid-cols-3">
+      <div className="grid gap-px bg-white/[0.05] light:bg-black/[0.06] sm:grid-cols-2 lg:grid-cols-5">
         {MARKET_KINDS.flatMap(({ kind, label, stores, note }) =>
           stores.map((store) => {
             const total = count(kind, store);

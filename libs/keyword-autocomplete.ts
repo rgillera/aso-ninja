@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { enqueueAppleHintsRequest, createQueue } from "@/libs/apple-rate-limiter";
 import { playLang } from "@/libs/store/play-language";
+import { appleFetch } from "@/libs/store/apple-search";
 
 // iOS keyword popularity estimated from App Store search autocomplete — the
 // same suggestion list the App Store app shows while typing. Popular
@@ -89,10 +90,12 @@ async function fetchAppleHints(prefix: string, storefront: number): Promise<stri
   const cached = prefixCache.get(key);
   if (cached && Date.now() - cached.ts < PREFIX_CACHE_TTL_MS) return cached.hints;
   try {
+    // On Vercel this runs on a store worker (its own hints queue per IP),
+    // falling back to a direct fetch; the local queue still paces each
+    // instance either way.
     const res = await enqueueAppleHintsRequest(() =>
-      fetch(HINTS_URL + encodeURIComponent(prefix), {
+      appleFetch(HINTS_URL + encodeURIComponent(prefix), {
         headers: { "User-Agent": USER_AGENT, "X-Apple-Store-Front": String(storefront) },
-        cache: "no-store",
       })
     );
     if (!res.ok) return null;

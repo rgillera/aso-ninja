@@ -2,8 +2,8 @@ import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
 import { PROXY_PATH, signProxyRequest, isProxyableUrl, type ProxyResponse } from "@/libs/store/store-proxy-auth";
 
 // Apple requests from Vercel go through here: every iTunes search
-// (appleSearchFetch), plus lookups and apps.apple.com page scrapes
-// (appleFetch). See proxyRouteFor in store-proxy-auth.ts for what's allowed.
+// (appleSearchFetch), plus lookups, apps.apple.com page scrapes and search
+// autocomplete hints (appleFetch). See proxyRouteFor in store-proxy-auth.ts for what's allowed.
 //
 // On Vercel, with STORE_WORKER_URLS + STORE_WORKER_SECRET set, the request runs
 // on a store worker droplet instead (worker/proxy.ts): dedicated IPs, one
