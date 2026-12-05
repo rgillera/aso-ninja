@@ -35,6 +35,43 @@ export function isSignificantRankChange(previousRank: number | null, rank: numbe
   return (previousRank > 10 && rank <= 10) || (previousRank <= 10 && rank > 10);
 }
 
+// Network blips (a connection to Apple or Play timing out or being reset)
+// are retried on the spot, twice, a few seconds apart, before the keyword
+// counts as failed. HTTP errors are not retried here: those are answers, not
+// blips, and a 403 has its own pause in the caller.
+const QUICK_RETRY_DELAYS_MS = [2_000, 5_000];
+const TRANSIENT_CODES = new Set([
+  "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "EPIPE",
+  "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
+]);
+
+// fetch() wraps the socket error ("fetch failed", cause.code), sometimes in
+// an AggregateError (one per address tried); got-based scrapers set code on
+// the error itself.
+function transientCode(err: unknown, depth = 0): string | null {
+  if (!err || typeof err !== "object" || depth > 3) return null;
+  const e = err as { code?: unknown; cause?: unknown; errors?: unknown[] };
+  if (typeof e.code === "string" && TRANSIENT_CODES.has(e.code)) return e.code;
+  for (const inner of [e.cause, ...(Array.isArray(e.errors) ? e.errors : [])]) {
+    const code = transientCode(inner, depth + 1);
+    if (code) return code;
+  }
+  return null;
+}
+
+export async function withQuickRetry<T>(label: string, fn: () => Promise<T>, delays = QUICK_RETRY_DELAYS_MS): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const code = transientCode(err);
+      if (!code || attempt >= delays.length) throw err;
+      console.warn(`[refresh] ${label}: ${code}, retrying in ${delays[attempt] / 1000}s`);
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
+}
+
 // Backs a chronically-failing term off (see the migration adding this RPC
 // for why) instead of letting it hammer the same broken query every run.
 // Best-effort — a failure to log the failure must not fail the refresh
@@ -222,7 +259,7 @@ export async function refreshKeyword(
       // Direct, never via the workers: on the worker this is its own (low
       // priority) queue, and the Vercel cron is the fallback for when the
       // workers are down, so it mustn't depend on them.
-      const res = await appleSearchFetch(url, { useWorkers: false });
+      const res = await withQuickRetry(`ios "${term}" (${country})`, () => appleSearchFetch(url, { useWorkers: false }));
 
       if (!res.ok) {
         if (res.status === 403) return "rate_limited";
@@ -270,7 +307,9 @@ export async function refreshKeyword(
       const api   = (gplay.default ?? gplay) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const apps: any[] = await api.search({ term, country: country.toLowerCase(), lang: playLang(country), num: 250 });
+      const apps: any[] = await withQuickRetry(`android "${term}" (${country})`, () =>
+        api.search({ term, country: country.toLowerCase(), lang: playLang(country), num: 250 })
+      );
 
       // Play suggest popularity (letter-by-letter, same walk as iOS), with the
       // title-match/result-count estimate as fallback — see libs/keyword-autocomplete.ts.
