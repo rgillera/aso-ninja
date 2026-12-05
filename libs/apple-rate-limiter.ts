@@ -19,17 +19,42 @@ const GAP_MS = 3500;
 // behind search requests. See libs/keyword-autocomplete.ts.
 const HINTS_GAP_MS = 500;
 
-export function createQueue(gapMs: number) {
-  let chain: Promise<void> = Promise.resolve();
-  return function enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const result: Promise<T> = chain.then(() => fn());
-    // Advance the chain whether fn succeeds or fails, then wait the gap.
-    chain = result.then(
-      () => new Promise<void>((r) => setTimeout(r, gapMs)),
-      () => new Promise<void>((r) => setTimeout(r, gapMs)),
-    );
-    return result;
-  };
+export type Priority = "high" | "low";
+
+export type Queue = {
+  <T>(fn: () => Promise<T>, priority?: Priority): Promise<T>;
+  // Calls waiting to start (not counting the one running), by priority.
+  pending(priority: Priority): number;
+};
+
+// One call at a time with gapMs after each, as before; "high" calls start
+// before any waiting "low" ones. On the store worker, user searches proxied
+// from Vercel run "high" and the background rank jobs "low" (the default),
+// so a user waits at most one gap behind a job. See worker/proxy.ts.
+export function createQueue(gapMs: number): Queue {
+  const waiting: Record<Priority, (() => Promise<void>)[]> = { high: [], low: [] };
+  let running = false;
+
+  async function pump() {
+    if (running) return;
+    running = true;
+    while (waiting.high.length || waiting.low.length) {
+      const next = (waiting.high.shift() ?? waiting.low.shift())!;
+      await next();
+      await new Promise<void>((r) => setTimeout(r, gapMs));
+    }
+    running = false;
+  }
+
+  const enqueue = (<T>(fn: () => Promise<T>, priority: Priority = "low"): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      waiting[priority].push(async () => {
+        try { resolve(await fn()); } catch (err) { reject(err); }
+      });
+      void pump();
+    })) as Queue;
+  enqueue.pending = (priority) => waiting[priority].length;
+  return enqueue;
 }
 
 export const enqueueAppleRequest = createQueue(GAP_MS);

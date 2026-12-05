@@ -34,6 +34,8 @@ export type WorkerRow = {
     lastEnqueue?: { at: string; inserted: number | null; error: string | null } | null;
     stopping?: boolean;
     memoryMb?: number;
+    // User-search proxy (worker/proxy.ts); null when it's off on that worker.
+    proxy?: { served: number; busy: number; upstream403: number; errors: number; rejected: number; avgWaitMs: number | null; lastServedAt: string | null } | null;
   };
 };
 
@@ -248,6 +250,11 @@ export default function AdminWorkersPage({ workers, summary, failed, demand, tod
                     </div>
 
                     <p className="mt-2 text-[11px] text-gray-500">
+                      {st.proxy
+                        ? `User searches: ${st.proxy.served.toLocaleString()} served, ${st.proxy.busy.toLocaleString()} sent elsewhere (busy), ${st.proxy.upstream403} Apple 403s${st.proxy.avgWaitMs !== null ? `, avg wait ${(st.proxy.avgWaitMs / 1000).toFixed(1)}s` : ""}${st.proxy.lastServedAt ? `, last ${ago(st.proxy.lastServedAt, now)}` : ""}${st.proxy.rejected ? `, ${st.proxy.rejected} rejected` : ""}`
+                        : "User-search proxy off"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-gray-500">
                       Counts since start · pending push digests: {st.pendingNotifications ?? 0}
                       {st.lastEnqueue
                         ? ` · last enqueue ${ago(st.lastEnqueue.at, now)}${st.lastEnqueue.error ? ` (error: ${st.lastEnqueue.error})` : ` (+${st.lastEnqueue.inserted ?? 0})`}`

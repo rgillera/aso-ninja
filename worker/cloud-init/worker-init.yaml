@@ -7,4 +7,4 @@ runcmd:
   - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   - apt-get install -y nodejs
   - npm install -g pm2
-  - ufw allow OpenSSH && ufw --force enable
+  - ufw allow OpenSSH && ufw allow 8787/tcp && ufw --force enable

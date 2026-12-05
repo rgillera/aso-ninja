@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@/libs/supabase/server";
 import { createAdminClient } from "@/libs/supabase/admin";
-import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
+import { appleSearchFetch } from "@/libs/store/apple-search";
 import { computeIosVolumeAndDiff, computeAndroidTitleVolume } from "@/libs/keyword-volume";
 import { resolveIosVolume, resolveAndroidVolume } from "@/libs/keyword-autocomplete";
 import { computeWeight } from "@/libs/keyword-downloads-apportionment";
@@ -44,8 +44,7 @@ async function backfillCurrentMonth(terms: string[], store: string, country: str
     try {
       if (store === "ios") {
         const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&limit=200&country=${country}`;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const res = await enqueueAppleRequest(() => fetch(url, { cache: "no-store" } as any));
+        const res = await appleSearchFetch(url);
         if (!res.ok) {
           // A 403 means Apple is throttling us globally right now, not
           // just for this term — stop rather than burning the rest of the

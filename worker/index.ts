@@ -11,12 +11,17 @@
 import os from "node:os";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { refreshKeyword, notifyRankChanges, type SignificantChange } from "@/libs/jobs/refresh-keyword";
+import { startProxyServer, proxyStats } from "./proxy";
+import type http from "node:http";
 
 type Store = "ios" | "android";
 type Job = { id: number; term: string; store: Store; country: string };
 
 const WORKER_ID = process.env.WORKER_ID || os.hostname();
 const VERSION = process.env.WORKER_VERSION || "dev";
+// User-search proxy for Vercel (worker/proxy.ts); off unless a secret is set.
+const PROXY_SECRET = process.env.STORE_WORKER_SECRET;
+const PROXY_PORT = Number(process.env.STORE_WORKER_PORT || 8787);
 
 const CLAIM_BATCH = 10;
 const IDLE_SLEEP_MS = 60_000;
@@ -104,6 +109,7 @@ async function heartbeat() {
       pendingNotifications: changes.length,
       lastEnqueue,
       stopping,
+      proxy: PROXY_SECRET ? proxyStats : null,
       memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
     },
   });
@@ -221,6 +227,9 @@ async function main() {
   }
 
   await lookupPublicIp();
+  let proxyServer: http.Server | null = null;
+  if (PROXY_SECRET) proxyServer = startProxyServer(PROXY_PORT, PROXY_SECRET);
+  else console.log("[proxy] STORE_WORKER_SECRET not set, user-search proxy off");
   console.log(`[worker] ${WORKER_ID} ${VERSION} starting (ip ${publicIp ?? "unknown"})`);
 
   await Promise.all([
@@ -230,6 +239,7 @@ async function main() {
     runLane("android"),
   ]);
 
+  proxyServer?.close();
   await flushNotifications();
   await heartbeat();
   console.log("[worker] stopped");

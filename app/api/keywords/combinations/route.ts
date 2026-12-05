@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/libs/supabase/server";
-import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
+import { appleSearchFetch } from "@/libs/store/apple-search";
 import { generateCombinations } from "@/libs/keyword-combinations";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import { resolveIosVolume } from "@/libs/keyword-autocomplete";
@@ -68,8 +68,7 @@ async function fetchVolume(
   // Not cached — fetch from Apple (rate limited) and cache the result
   try {
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&limit=50&country=${country}`;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const res = await enqueueAppleRequest(() => fetch(url, { cache: "no-store" } as any));
+    const res = await appleSearchFetch(url);
     if (!res.ok) return { term, volume: 0, results: 0, difficulty: 0, chance: 0 };
 
     const json = await res.json();

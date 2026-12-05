@@ -21,7 +21,8 @@ for pair in $HOSTS; do
   ip="${pair#*=}"
   echo "==> $name ($ip)"
 
-  ssh "root@$ip" "mkdir -p $REMOTE_DIR"
+  # Port for the user-search proxy (worker/proxy.ts); requests are HMAC-signed.
+  ssh "root@$ip" "mkdir -p $REMOTE_DIR && ufw allow 8787/tcp >/dev/null"
   scp -q worker/dist/worker.cjs worker/dist/worker.cjs.map "root@$ip:$REMOTE_DIR/"
   # Shared env plus this host's WORKER_ID (shown on /admin/workers).
   { cat "$ENV_FILE"; echo; echo "WORKER_ID=$name"; } | ssh "root@$ip" "cat > $REMOTE_DIR/.env && chmod 600 $REMOTE_DIR/.env"

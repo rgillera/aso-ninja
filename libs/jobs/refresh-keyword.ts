@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/libs/supabase/admin";
-import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
+import { appleSearchFetch } from "@/libs/store/apple-search";
 import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import { computeIosVolumeAndDiff, computeAndroidTitleVolume, difficultyFromRatings } from "@/libs/keyword-volume";
@@ -219,8 +219,10 @@ export async function refreshKeyword(
   try {
     if (store === "ios") {
       const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&limit=200&country=${country}`;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res = await enqueueAppleRequest(() => fetch(url, { cache: "no-store" } as any));
+      // Direct, never via the workers: on the worker this is its own (low
+      // priority) queue, and the Vercel cron is the fallback for when the
+      // workers are down, so it mustn't depend on them.
+      const res = await appleSearchFetch(url, { useWorkers: false });
 
       if (!res.ok) {
         if (res.status === 403) return "rate_limited";

@@ -27,6 +27,16 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
 - On an Apple 403 the iOS lane hands its batch back and pauses (60s, doubling,
   max 15 min). Failures go to `keyword_refresh_failures` (same backoff as before).
 - Rank-change pushes are sent when a lane runs out of work, or every 30 min.
+- **User-search proxy** (`worker/proxy.ts`): each worker also serves
+  `POST :8787/fetch` for Vercel. Every iTunes search (`itunes.apple.com/search`)
+  goes through `libs/store/apple-search.ts`; with `STORE_WORKER_URLS` and
+  `STORE_WORKER_SECRET` set on Vercel, user searches run on a worker at high
+  priority (ahead of rank jobs, so at most one 3.5s gap of waiting). A worker
+  with 2 user searches already waiting answers 429, and an Apple 403 or a
+  down worker also moves on: other worker first, then the search runs
+  directly from Vercel as before. Requests are HMAC-signed (timestamp + body),
+  so the secret never crosses the network. The Vercel cron's searches never
+  use the proxy (it's the fallback when workers are down).
 - Status: `/admin/workers`.
 
 ## Commands
@@ -38,8 +48,18 @@ worker/deploy.sh          # build + deploy to both droplets (needs worker/.env.w
 ssh root@164.90.132.162 'pm2 logs aso-worker --lines 50'
 ```
 
+## Vercel env for the proxy
+
+```
+STORE_WORKER_URLS=http://164.90.132.162:8787,http://167.172.236.29:8787
+STORE_WORKER_SECRET=<same as worker/.env.worker>
+```
+
+Without them Vercel searches Apple directly, as before.
+
 ## Adding a droplet
 
 Create it with the same `doctl compute droplet create` command (NYC3,
 `s-1vcpu-1gb`, `--user-data-file worker/cloud-init/worker-init.yaml`, which installs Node 22, pm2, swap and a firewall), add it to
-`HOSTS` in `deploy.sh` and to the table above, then run `worker/deploy.sh`.
+`HOSTS` in `deploy.sh`, to the table above and to `STORE_WORKER_URLS` on Vercel,
+then run `worker/deploy.sh`.

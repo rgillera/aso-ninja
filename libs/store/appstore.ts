@@ -1,4 +1,6 @@
 import { unstable_cache } from "next/cache";
+import { searchViaWorkers } from "@/libs/store/apple-search";
+import { isProxyableUrl } from "@/libs/store/store-proxy-auth";
 import { isIpadOnlyListing } from "@/libs/store/ipad-devices";
 import type { AppSearchResult, StoreData, CategoryBenchmark, ChartApp } from "@/libs/contracts";
 import { average, median } from "./benchmark-utils";
@@ -17,6 +19,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // the first call after expiry still gets the old response, which is wrong for
 // callers checking whether the listing changed (libs/store/app-identity.ts).
 export async function itunesFetch(url: string, { fresh = false }: { fresh?: boolean } = {}): Promise<Response | null> {
+  // iTunes searches run on a store worker when configured (libs/store/apple-search.ts);
+  // a proxied search isn't a fetch Next can cache, so the 60s cache is
+  // unstable_cache instead. No worker result falls through to the direct fetch.
+  if (isProxyableUrl(url)) {
+    try {
+      const out = fresh ? await workerSearchOrThrow(url) : await cachedWorkerSearch(url);
+      return new Response(out.body, { status: out.status, headers: { "content-type": "application/json" } });
+    } catch {
+      // No workers configured, or none could take it.
+    }
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -33,6 +46,15 @@ export async function itunesFetch(url: string, { fresh = false }: { fresh?: bool
   }
   return null;
 }
+
+// Throws (so unstable_cache doesn't keep it) unless a worker returned an OK search.
+async function workerSearchOrThrow(url: string): Promise<{ status: number; body: string }> {
+  const res = await searchViaWorkers(url);
+  if (!res || !res.ok) throw new Error("no worker search result");
+  return { status: res.status, body: await res.text() };
+}
+
+const cachedWorkerSearch = unstable_cache(workerSearchOrThrow, ["itunes-search-via-worker"], { revalidate: 60 });
 
 // Returns null when the API is unavailable (so callers can show an error).
 // Returns [] when the API works but there are no matching results.

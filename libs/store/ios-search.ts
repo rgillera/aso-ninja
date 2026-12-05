@@ -1,4 +1,4 @@
-import { enqueueAppleRequest } from "@/libs/apple-rate-limiter";
+import { appleSearchFetch } from "@/libs/store/apple-search";
 
 // No Next.js imports here on purpose: the store worker (worker/) bundles this
 // file outside Next. Re-exported from libs/keyword-relevancy.ts for existing callers.
@@ -13,8 +13,8 @@ export type RawIosApp = { trackId: number; trackName: string; userRatingCount: n
 export async function searchIosLive(term: string, country: string, device: "iphone" | "ipad" = "iphone"): Promise<RawIosApp[] | "rate_limited" | null> {
   const entity = device === "ipad" ? "iPadSoftware" : "software";
   const searchUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=200&country=${country}`;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const searchRes = await enqueueAppleRequest(() => fetch(searchUrl, { cache: "no-store" } as any));
+  // Through a store worker when configured (see libs/store/apple-search.ts).
+  const searchRes = await appleSearchFetch(searchUrl);
   if (!searchRes.ok) return searchRes.status === 403 ? "rate_limited" : null;
   const searchData = await searchRes.json();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

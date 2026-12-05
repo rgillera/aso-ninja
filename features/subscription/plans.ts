@@ -59,8 +59,8 @@ export const PLANS: Plan[] = [
     badge: null,
     features: [
       "Includes all in Free plan, plus:",
-      "1,000 tracked keywords",
       "Daily rank tracking",
+      "1,000 tracked keywords",
       "Relevancy & opportunity scoring",
       "1 workspace, 3 seats",
       "5 competitors per app",
