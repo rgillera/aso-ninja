@@ -14,11 +14,12 @@ import { refreshKeyword, notifyRankChanges, type SignificantChange } from "@/lib
 import { startProxyServer, proxyStats } from "./proxy";
 import { buildCombos, comboLabel, crawlCombo, type Combo } from "@/libs/jobs/market-crawl";
 import { fetchAndSaveContact, markContactAttempted } from "@/libs/jobs/market-contact";
+import { discoverFromSeed } from "@/libs/jobs/market-discover";
 import { refreshListingMetadata, type MetadataListing } from "@/libs/jobs/metadata-refresh";
 import type http from "node:http";
 
 type Store = "ios" | "android";
-type Kind = "rank_refresh" | "market_chart" | "market_contact" | "metadata_refresh";
+type Kind = "rank_refresh" | "market_chart" | "market_contact" | "metadata_refresh" | "market_discover";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Job = { id: number; kind: Kind; term: string; store: Store; country: string; payload: any };
 // "skipped": nothing to do, not a failure (a metadata listing that's gone
@@ -61,6 +62,10 @@ const CONTACTS_PER_DAY = 50_000;
 // Pause after a contact job. One app() call, vs a keyword job's search plus
 // five detail lookups, so it doesn't need ANDROID_GAP_MS.
 const CONTACT_GAP_MS = 600;
+// Android catalog discovery seeds per day (libs/jobs/market-discover.ts): one
+// similar() call each, plus one app() call per new app found (~11 a seed in
+// testing), so ~600 seeds is ~6,500 new apps with their contacts.
+const DISCOVER_SEEDS_PER_DAY = 600;
 // Play returning nothing for this many apps in a row means it's throttling us
 // (same rule as the old cron): pause the lane instead of marking them.
 const CONTACT_MISSES_BEFORE_PAUSE = 8;
@@ -153,15 +158,17 @@ async function enqueueMetadata() {
 // Every chart combo once a day, and up to CONTACTS_PER_DAY pending Android
 // contacts. Idempotent like the rank enqueue: duplicates for today are ignored.
 async function enqueueMarket() {
+  // Every combo once a day. Topped up (duplicates ignored) whenever today has
+  // fewer than the full list, so combos added in a deploy start the same day.
   const { count: charts } = await supabase.from("store_jobs").select("id", { count: "exact", head: true })
     .eq("kind", "market_chart").eq("run_date", today());
-  if (!charts) {
-    const combos = buildCombos();
+  const combos = buildCombos();
+  if ((charts ?? 0) < combos.length) {
     await insertJobs(combos.map((c) => ({
       kind: "market_chart", term: comboLabel(c), store: c.store, country: c.country.toLowerCase(),
       priority: -2, payload: { chart: c.chart, category: c.category },
     })));
-    console.log(`[enqueue] queued ${combos.length} market chart job(s)`);
+    console.log(`[enqueue] queued market chart jobs (${combos.length - (charts ?? 0)} new)`);
   }
 
   const { count: contacts } = await supabase.from("store_jobs").select("id", { count: "exact", head: true })
@@ -187,6 +194,28 @@ async function enqueueMarket() {
     })));
     if (pending.length < 1_000) break;
   }
+}
+
+// Seeds for Android discovery: catalog apps never used as one, chart apps
+// seen most recently first. Lowest priority: runs after charts and contacts.
+async function enqueueDiscover() {
+  const { count } = await supabase.from("store_jobs").select("id", { count: "exact", head: true })
+    .eq("kind", "market_discover").eq("run_date", today());
+  const room = DISCOVER_SEEDS_PER_DAY - (count ?? 0);
+  if (room <= 0) return;
+  const { data: seeds, error } = await supabase
+    .from("market_apps")
+    .select("id, store_id, last_country")
+    .eq("store", "android")
+    .is("similar_checked_at", null)
+    .order("last_seen_at", { ascending: false })
+    .limit(Math.min(room, 1_000));
+  if (error) throw new Error(error.message);
+  if (!seeds?.length) return;
+  await insertJobs(seeds.map((a) => ({
+    kind: "market_discover", term: a.id, store: "android", country: (a.last_country ?? "US").toLowerCase(),
+    priority: -4, payload: { store_id: a.store_id },
+  })));
 }
 
 // Puts today's failed keyword jobs back in the queue (priority unchanged, so
@@ -226,6 +255,12 @@ async function enqueueDaily() {
     await enqueueMarket();
   } catch (err) {
     console.error("[enqueue] market jobs failed", (err as Error).message);
+  }
+  try {
+    await enqueueDiscover();
+  } catch (err) {
+    // Fails until migration 20261205000004 (similar_checked_at) is applied.
+    console.error("[enqueue] discover jobs failed", (err as Error).message);
   }
 }
 
@@ -283,6 +318,14 @@ async function runJob(job: Job): Promise<{ outcome: Outcome; error?: string }> {
     return "error" in result ? { outcome: "failed", error: result.error } : { outcome: "ok" };
   }
 
+  if (job.kind === "market_discover") {
+    const result = await discoverFromSeed(supabase, { id: job.term, store_id: job.payload?.store_id, country: job.country });
+    if (result.status === "throttled") return { outcome: "rate_limited" };
+    if (result.status === "failed") return { outcome: "failed", error: result.error };
+    if (result.added) console.log(`[discover] ${job.payload?.store_id}: ${result.added} new app(s)`);
+    return { outcome: "ok" };
+  }
+
   // market_contact. The chart crawl may have fetched it since this job was
   // queued (new apps get theirs right away): don't ask Play twice.
   const { data: current } = await supabase.from("market_apps").select("contact_fetched_at").eq("id", job.term).maybeSingle();
@@ -333,6 +376,7 @@ function jobLabel(job: Job) {
   return job.kind === "rank_refresh" ? `${job.term} (${job.country})`
     : job.kind === "market_chart" ? `chart ${job.term}`
     : job.kind === "metadata_refresh" ? `metadata ${job.payload?.store_id || job.payload?.bundle_id} (${job.country})`
+    : job.kind === "market_discover" ? `discover ${job.payload?.store_id}`
     : `contact ${job.payload?.store_id ?? job.term}`;
 }
 

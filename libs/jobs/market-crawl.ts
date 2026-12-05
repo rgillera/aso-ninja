@@ -20,6 +20,15 @@ import { fetchAndSaveContact, markContactAttempted } from "@/libs/jobs/market-co
 // of GB on top of US added ~36% new apps, so the regional long tail is real.
 // Adding a country shifts the cursor once (see buildCombos) — harmless.
 export const CRAWL_COUNTRIES = ["US", "GB", "CA", "AU", "IN", "SG"];
+// Android only, on top of CRAWL_COUNTRIES (2026-12-05), to grow the catalog
+// and its developer emails. Crawled with English listings (lang "en"), so the
+// locale problem above doesn't apply: names stay English. A sample of each
+// country's charts was 35-64% apps not yet in the catalog. Appended after the
+// main loop so the cron route's cursor order for existing combos is kept.
+export const ANDROID_EXTRA_COUNTRIES = [
+  "DE", "FR", "IT", "ES", "NL", "PL", "TR", "BR", "MX", "AR", "CO", "ID", "PH",
+  "VN", "TH", "MY", "JP", "KR", "TW", "PK", "NG", "ZA", "EG", "SA", "AE", "IE", "NZ",
+];
 const IOS_CHARTS = ["free", "paid", "grossing", "new"] as const;
 const ANDROID_CHARTS = ["free", "paid", "grossing"] as const;
 
@@ -57,6 +66,13 @@ export function buildCombos(): Combo[] {
       if (androidCombos[i]) combos.push(androidCombos[i]);
     }
   }
+  for (const country of ANDROID_EXTRA_COUNTRIES) {
+    for (const chart of ANDROID_CHARTS) {
+      for (const category of [null, ...ANDROID_CATEGORIES.map((c) => c.id)]) {
+        combos.push({ store: "android", country, chart, category });
+      }
+    }
+  }
   return combos;
 }
 
@@ -87,7 +103,9 @@ export async function fetchCombo(combo: Combo): Promise<ChartApp[] | null> {
   if (combo.store === "ios") {
     return fetchTopCharts({ country: combo.country, device: "iphone", chart: combo.chart as "free" | "paid" | "grossing" | "new", genreId: combo.category, limit: 100 });
   }
-  return fetchAndroidTopCharts({ country: combo.country.toLowerCase(), category: combo.category, chart: combo.chart as "free" | "paid" | "grossing", limit: 200 });
+  // English listings everywhere: one catalog row per app, named the same
+  // whichever country's chart saw it last.
+  return fetchAndroidTopCharts({ country: combo.country.toLowerCase(), category: combo.category, chart: combo.chart as "free" | "paid" | "grossing", limit: 200, lang: "en" });
 }
 
 export function comboLabel(c: Combo): string {

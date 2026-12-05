@@ -9,7 +9,7 @@ import { parsePlayDate, playLang } from "@/libs/store/play-language";
 // lever against tripping Play Store scraping rate limits under concurrent traffic.
 const CACHE_REVALIDATE_SECONDS = 6 * 60 * 60;
 
-function ensureHttps(url: string): string {
+export function ensureHttps(url: string): string {
   return url.startsWith("//") ? "https:" + url : url;
 }
 
@@ -191,7 +191,7 @@ const ANDROID_COLLECTION: Record<ChartType, string> = {
   grossing: "GROSSING",
 };
 
-function formatPrice(amount: number, currency: string): string {
+export function formatPrice(amount: number, currency: string): string {
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
   } catch {
@@ -210,7 +210,10 @@ async function fetchAndroidTopChartsImpl(
   country: string,
   categoryId: string | null,
   chart: ChartType,
-  limit: number
+  limit: number,
+  // Listing language; defaults to the country's (playLang). The market crawl
+  // passes "en" so non-English storefronts don't overwrite catalog names.
+  lang: string = playLang(country),
 ): Promise<ChartApp[]> {
   const gplay = await import("google-play-scraper");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -222,7 +225,7 @@ async function fetchAndroidTopChartsImpl(
       collection: api.collection[ANDROID_COLLECTION[chart]],
       category: categoryId ? api.category[categoryId] : api.category.APPLICATION,
       country: country.toLowerCase(),
-      lang: playLang(country),
+      lang,
       num: limit,
     });
   } catch (err) {
@@ -250,7 +253,7 @@ async function fetchAndroidTopChartsImpl(
       price,
       priceLabel: r.free ? "Free" : formatPrice(price, currency),
       genre: genreLabel,
-      url: r.url ?? `https://play.google.com/store/apps/details?id=${r.appId}&hl=${playLang(country)}&gl=${country.toLowerCase()}`,
+      url: r.url ?? `https://play.google.com/store/apps/details?id=${r.appId}&hl=${lang}&gl=${country.toLowerCase()}`,
       rating: typeof r.score === "number" ? r.score : null,
       ratingCount: null,
       lastUpdatedAt: null,
@@ -265,10 +268,11 @@ export async function fetchAndroidTopCharts(opts: {
   category?: string | null;
   chart: ChartType;
   limit?: number;
+  lang?: string;
 }): Promise<ChartApp[] | null> {
   try {
-    const { country, category = null, chart, limit = 200 } = opts;
-    return await cachedFetchAndroidTopCharts(country, category, chart, limit);
+    const { country, category = null, chart, limit = 200, lang = playLang(country) } = opts;
+    return await cachedFetchAndroidTopCharts(country, category, chart, limit, lang);
   } catch {
     return null;
   }
