@@ -50,7 +50,7 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
   manual runs).
 - **Market Intelligence** (`supabase/migrations/20261205000002_worker_market_jobs.sql`):
   once a day the workers queue every chart combo (`market_chart`,
-  `libs/jobs/market-crawl.ts`) and up to 3,000 Android developer contacts
+  `libs/jobs/market-crawl.ts`) and up to 10,000 Android developer contacts
   (`market_contact`, `libs/jobs/market-contact.ts`). They run last
   (priority -2 and -3), after keyword and metadata jobs. This replaces the Vercel `crawl-market-apps`
   and `backfill-market-contacts` crons (the routes stay for manual runs).

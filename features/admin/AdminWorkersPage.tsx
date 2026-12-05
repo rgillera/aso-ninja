@@ -539,7 +539,7 @@ function finishLabel(iso: string, now: number): string {
 const MARKET_KINDS = [
   { kind: "metadata_refresh", label: "App metadata", stores: ["ios", "android"] as const, note: "Pro timeline snapshot, every app and competitor" },
   { kind: "market_chart", label: "Market charts", stores: ["ios", "android"] as const, note: "Every chart, category and country, once a day" },
-  { kind: "market_contact", label: "Developer contacts", stores: ["android"] as const, note: "Up to 3,000 Android apps a day" },
+  { kind: "market_contact", label: "Developer contacts", stores: ["android"] as const, note: "Up to 10,000 Android apps a day" },
 ];
 
 // Metadata snapshots and Market Intelligence jobs the workers run in time

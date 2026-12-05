@@ -47,7 +47,9 @@ const MARKET_GAP_MS = 2_000;
 // cap only guards against a runaway query.
 const METADATA_MAX_PER_DAY = 20_000;
 // Contact jobs queued per day (one Play app() call each, on the Android lane).
-const CONTACTS_PER_DAY = 3_000;
+// Queued 1,000 per 15-min enqueue (the API row cap), so the full amount is
+// in the queue about 2.5 hours into the day.
+const CONTACTS_PER_DAY = 10_000;
 // Play returning nothing for this many apps in a row means it's throttling us
 // (same rule as the old cron): pause the lane instead of marking them.
 const CONTACT_MISSES_BEFORE_PAUSE = 8;

@@ -55,8 +55,9 @@ export async function searchViaWorkers(url: string, headers?: Record<string, str
       // 429 = this worker's user queue is full; 5xx = worker trouble. Next one.
       if (!res.ok) { reasons.push(`${base} ${res.status === 429 ? "busy" : `HTTP ${res.status}`}`); continue; }
       const out = (await res.json()) as ProxyResponse;
-      // Apple is throttling that worker's IP right now; another IP may be fine.
-      if (out.status === 403) { reasons.push(`${base} Apple 403`); continue; }
+      // Apple is throttling that worker's IP right now (403 on iTunes, 429 on
+      // apps.apple.com pages); another IP, or Vercel's own, may be fine.
+      if (out.status === 403 || out.status === 429) { reasons.push(`${base} Apple ${out.status}`); continue; }
       return new Response(out.body, { status: out.status, headers: out.contentType ? { "content-type": out.contentType } : undefined });
     } catch (err) {
       // Down, unreachable or timed out.
