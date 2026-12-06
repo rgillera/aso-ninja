@@ -45,7 +45,7 @@ export const PLANS: Plan[] = [
     badge: null,
     retired: true,
     features: [
-      "Includes all in Free plan, plus:",
+      "Everything in Free, plus:",
       "Unlimited keywords",
       "Relevancy & opportunity scoring (up to 100 keywords)",
     ],
@@ -58,7 +58,7 @@ export const PLANS: Plan[] = [
     description: "For indie developers and small teams growing their apps.",
     badge: null,
     features: [
-      "Includes all in Free plan, plus:",
+      "Everything in Free, plus:",
       "Daily rank tracking",
       "1,000 tracked keywords",
       "Relevancy & opportunity scoring",
@@ -85,7 +85,7 @@ export const PLANS: Plan[] = [
     description: "For studios managing a portfolio of apps.",
     badge: null,
     features: [
-      "Includes all in Pro plan, plus:",
+      "Everything in Pro, plus:",
       "5,000 tracked keywords",
       "4 workspaces, 6 seats each",
       "Ranked keywords",
@@ -103,7 +103,7 @@ export const PLANS: Plan[] = [
     badge: null,
     contactSales: true,
     features: [
-      "Includes all in Pro+ plan, plus:",
+      "Everything in Pro+, plus:",
       "Custom number of keywords",
       "Custom relevancy & opportunity scoring",
       "Custom workspaces & seats",

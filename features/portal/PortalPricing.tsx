@@ -56,10 +56,10 @@ const plans = SELLABLE_PLANS.map((plan) => {
     yearlySavings: isFree ? null : formatPrice(plan.priceMonthlyCents * 12 - plan.priceYearlyCents),
     description: plan.description,
     badge: plan.badge,
-    // The "Includes all in X plan, plus:" line is a heading for the list,
+    // The "Everything in X, plus:" line is a heading for the list,
     // not a feature of its own, so it's pulled out and shown without a check.
-    includes: plan.features.find((f) => f.startsWith("Includes all")) ?? null,
-    features: plan.features.filter((f) => !f.startsWith("Includes all")),
+    includes: plan.features.find((f) => f.startsWith("Everything in")) ?? null,
+    features: plan.features.filter((f) => !f.startsWith("Everything in")),
     trialDays: plan.trialDays,
     signupCta: isFree ? "Create free account" : plan.trialDays ? `Try free for ${plan.trialDays} days` : "Upgrade now",
     variant: variantByPlan[plan.id],
