@@ -28,9 +28,9 @@ export const PLANS: Plan[] = [
     description: "Starts with 7 days of Pro, no card needed. Free forever after.",
     badge: "Always free",
     features: [
-      "1 workspace, 1 seat",
-      "100 tracked keywords",
       "Weekly rank tracking",
+      "100 tracked keywords",
+      "1 workspace, 1 seat",
       "2 apps or countries (iOS & Android)",
       "Metadata editor",
       "Keyword translations",
