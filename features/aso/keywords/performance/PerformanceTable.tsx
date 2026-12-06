@@ -19,6 +19,7 @@ import {
   ArrowsUpDownIcon,
   InformationCircleIcon,
   LockClosedIcon,
+  DocumentMagnifyingGlassIcon,
 } from "@heroicons/react/24/outline";
 import { VolumeBar, TranslateToggle, downloadsAsOfTitle } from "@/features/aso/keywords/research/ui";
 import { effectiveRank, effectiveRankDate, formatRank, formatSnapshotDate, rankGrowth, unrankedLabel, volumeGrowth } from "./types";
@@ -54,7 +55,10 @@ type Props = {
   onStarSelected: (terms: string[]) => void;
   onRemoveKeyword: (term: string) => void;
   onRemoveSelected: (terms: string[]) => void;
-  onLiveSearch: (term: string) => void;
+  /** Opens a keyword in the docked side pane. `viaDetails`: from the row's Details button, which always opens its Inspector tab (a row click keeps the pane's current tab). */
+  onInspect: (term: string, viaDetails?: boolean) => void;
+  // The keyword open in the side pane, to highlight its row.
+  inspectedKeyword?: string | null;
   onViewVolumeHistory: (term: string) => void;
   onViewRankHistory: (term: string, storeId: string) => void;
   onViewDownloadsHistory: (term: string) => void;
@@ -78,9 +82,7 @@ const CHECKBOX_COL_W = 40; // w-10
 const VOLUME_COL_W = 208; // w-52
 const DOWNLOADS_COL_W = 144; // w-36
 const RANK_GROUP_W = 288; // w-40 + w-32
-const ACTIONS_COL_W = 80;
-// The locked live search button carries a second icon, so it needs more room.
-const ACTIONS_COL_W_LOCKED = 96;
+const ACTIONS_COL_W = 120;
 const KEYWORD_MIN_W = 320; // w-80
 
 const DOWNLOADS_FORMATTER = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -235,16 +237,13 @@ export function PerformanceTable({
   keywords, filtered, appName, appIcon, activeApp, competitors,
   filters, onFiltersChange, snapshots, snapshotsLoading, adding = false,
   onAddKeywords, onToggleStar, onStarSelected, onRemoveKeyword, onRemoveSelected,
-  onLiveSearch, onViewVolumeHistory, onViewRankHistory, onViewDownloadsHistory, downloadsConnection,
+  onInspect, inspectedKeyword = null, onViewVolumeHistory, onViewRankHistory, onViewDownloadsHistory, downloadsConnection,
   onRefetchRanks, refetchingRanks, stuckRankCount,
   translateToggle, translateLocked = false, onTranslateToggle,
   onExportReport, exportingReport = false, monthCoverage = null,
 }: Props) {
   const planSlug = usePlanSlug();
   const downloadsLocked = !isPlanAtLeast(planSlug, "pro");
-  // Only the manual per-row button. Background rank checks for new or stuck
-  // keywords share the same search and must keep running on Free.
-  const liveSearchLocked = planSlug === "free";
   const changeLocked = planSlug === "free";
   // Includes competitors added during a Pro trial, which stay listed after it ends.
   const competitorRankLocked = planSlug === "free";
@@ -351,8 +350,7 @@ export function PerformanceTable({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const actionsColWidth = liveSearchLocked ? ACTIONS_COL_W_LOCKED : ACTIONS_COL_W;
-  const otherColsWidth = CHECKBOX_COL_W + VOLUME_COL_W + DOWNLOADS_COL_W + RANK_GROUP_W * (1 + competitors.length) + actionsColWidth;
+  const otherColsWidth = CHECKBOX_COL_W + VOLUME_COL_W + DOWNLOADS_COL_W + RANK_GROUP_W * (1 + competitors.length) + ACTIONS_COL_W;
   const keywordWidth = Math.max(KEYWORD_MIN_W, containerWidth - otherColsWidth);
 
   function handleAdd() {
@@ -471,7 +469,7 @@ export function PerformanceTable({
                   <col className="w-32" />
                 </Fragment>
               ))}
-              <col style={{ width: actionsColWidth }} />
+              <col style={{ width: ACTIONS_COL_W }} />
             </colgroup>
             <thead>
               <tr className="border-b border-white/[0.04] light:border-black/[0.05]">
@@ -557,9 +555,26 @@ export function PerformanceTable({
             <tbody className="divide-y divide-white/[0.04] light:divide-black/[0.06]">
               {pageRows.map((k) => {
                 const s = snapshots[k.term];
+                const inspected = !!inspectedKeyword && inspectedKeyword.toLowerCase() === k.term.toLowerCase();
+                // Sticky cells need an opaque background, so the highlight
+                // is a solid tint rather than the translucent row overlay.
+                const stickyBg = inspected
+                  ? "bg-[#1b1b2b] light:bg-indigo-50"
+                  : "bg-[#141417] light:bg-white group-hover:bg-[#19191c] light:group-hover:bg-gray-50";
                 return (
-                  <tr key={k.term} className="hover:bg-white/[0.02] light:hover:bg-black/[0.02] transition-colors group">
-                    <td className="sticky left-0 z-10 bg-[#141417] light:bg-white group-hover:bg-[#19191c] light:group-hover:bg-gray-50 border-r border-white/[0.04] light:border-black/[0.05] px-2 py-3 text-center">
+                  <tr
+                    key={k.term}
+                    // The whole row opens the side pane, same as Keyword
+                    // Research. Clicks on the row's own controls (checkbox,
+                    // star, volume/rank/downloads charts, buttons) keep doing
+                    // their own thing.
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("button, a, input, label")) return;
+                      onInspect(k.term);
+                    }}
+                    className={`cursor-pointer transition-colors group ${inspected ? "bg-indigo-500/[0.08] light:bg-indigo-50/70" : "hover:bg-white/[0.02] light:hover:bg-black/[0.02]"}`}
+                  >
+                    <td className={`sticky left-0 z-10 ${stickyBg} border-r border-white/[0.04] light:border-black/[0.05] px-2 py-3 text-center`}>
                       <input
                         type="checkbox"
                         checked={selected.has(k.term)}
@@ -567,7 +582,7 @@ export function PerformanceTable({
                         className="rounded border-gray-700 bg-[#0a0a0c] light:bg-gray-50 text-indigo-500 accent-indigo-500"
                       />
                     </td>
-                    <td style={{ left: CHECKBOX_COL_W }} className="sticky z-10 bg-[#141417] light:bg-white group-hover:bg-[#19191c] light:group-hover:bg-gray-50 border-r border-white/[0.04] light:border-black/[0.05] px-4 py-3">
+                    <td style={{ left: CHECKBOX_COL_W }} className={`sticky z-10 ${stickyBg} border-r border-white/[0.04] light:border-black/[0.05] px-4 py-3`}>
                       <div className="flex items-center gap-1.5 min-w-0">
                         <button onClick={() => onToggleStar(k.term)} className="shrink-0 transition-colors">
                           <StarIcon className={`size-3.5 ${k.starred ? "fill-amber-400 text-amber-400 light:text-amber-700" : "text-gray-600 light:text-gray-400"}`} />
@@ -580,7 +595,7 @@ export function PerformanceTable({
                         </span>
                       </div>
                     </td>
-                    <td style={{ left: CHECKBOX_COL_W + keywordWidth }} className="sticky z-10 bg-[#141417] light:bg-white group-hover:bg-[#19191c] light:group-hover:bg-gray-50 border-l border-r border-white/[0.04] light:border-black/[0.05] px-3 py-3">
+                    <td style={{ left: CHECKBOX_COL_W + keywordWidth }} className={`sticky z-10 ${stickyBg} border-l border-r border-white/[0.04] light:border-black/[0.05] px-3 py-3`}>
                       {k.loading ? (
                         <div className="h-3 w-16 rounded bg-white/[0.06] light:bg-black/[0.05] animate-pulse" />
                       ) : (
@@ -636,27 +651,16 @@ export function PerformanceTable({
                         })}
                       </>
                     )}
-                    <td className="sticky right-0 z-10 bg-[#141417] light:bg-white group-hover:bg-[#19191c] light:group-hover:bg-gray-50 border-l border-white/[0.04] light:border-black/[0.05] pr-4 py-3">
-                      <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100">
-                        {liveSearchLocked ? (
-                          <Link
-                            href="/dashboard/subscription"
-                            title="Live search requires the Pro plan"
-                            aria-label="Live search requires the Pro plan"
-                            className="flex items-center justify-center gap-1 rounded px-2 py-1 text-[10px] font-medium bg-violet-500/10 text-violet-400 light:text-violet-700 transition-opacity hover:opacity-75"
-                          >
-                            <MagnifyingGlassIcon className="size-3" />
-                            <LockClosedIcon className="size-2.5" />
-                          </Link>
-                        ) : (
-                          <button
-                            onClick={() => onLiveSearch(k.term)}
-                            title="Live search"
-                            className="flex items-center justify-center rounded px-2 py-1 text-[10px] font-medium bg-[#0a0a0c] light:bg-gray-100 text-gray-400 light:text-gray-700 hover:text-white light:hover:text-gray-900 transition-colors"
-                          >
-                            <MagnifyingGlassIcon className="size-3" />
-                          </button>
-                        )}
+                    <td className={`sticky right-0 z-10 ${stickyBg} border-l border-white/[0.04] light:border-black/[0.05] pr-4 py-3`}>
+                      <div className={`flex items-center justify-end gap-1 ${inspected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
+                        <button
+                          onClick={() => onInspect(k.term, true)}
+                          title="Results, long tail and performance for this keyword"
+                          className="flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium bg-indigo-500/15 light:bg-indigo-50 text-indigo-300 light:text-indigo-700 hover:bg-indigo-500/25 light:hover:bg-indigo-100 hover:text-white light:hover:text-indigo-900 transition-colors whitespace-nowrap"
+                        >
+                          <DocumentMagnifyingGlassIcon className="size-3" />
+                          Details
+                        </button>
                         <button
                           onClick={() => onRemoveKeyword(k.term)}
                           title="Remove keyword"

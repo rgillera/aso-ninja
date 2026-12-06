@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useCloseOnEscape } from "./useCloseOnEscape";
 import Link from "next/link";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -27,6 +28,7 @@ function formatMonth(iso: string): string {
 }
 
 export function VolumeHistoryPanel({ term, store, country, onClose, inline }: Props) {
+  useCloseOnEscape(inline ? undefined : onClose);
   const workspaceId = useWorkspaceId();
   const [allRows, setRows] = useState<VolumeHistoryEntry[]>([]);
   // Defaults to the full window so nothing flashes as locked before the

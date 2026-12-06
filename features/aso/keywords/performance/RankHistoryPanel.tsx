@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useCloseOnEscape } from "./useCloseOnEscape";
 import Link from "next/link";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -118,6 +119,7 @@ function dotShape(props: unknown) {
 }
 
 export function RankHistoryPanel({ term, storeId, store, country, onClose, inline, unranked = false }: Props) {
+  useCloseOnEscape(inline ? undefined : onClose);
   const workspaceId = useWorkspaceId();
   const [allWeekly, setWeekly] = useState<WeeklyRankEntry[]>([]);
   // Defaults to the full window so nothing flashes as locked before the

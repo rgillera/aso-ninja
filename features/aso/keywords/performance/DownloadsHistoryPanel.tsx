@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useCloseOnEscape } from "./useCloseOnEscape";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
 } from "recharts";
@@ -63,6 +64,7 @@ function tooltipContent(props: unknown, store?: string) {
 }
 
 export function DownloadsHistoryPanel({ term, appId, store, onClose, inline }: Props) {
+  useCloseOnEscape(inline ? undefined : onClose);
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
 

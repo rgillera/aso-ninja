@@ -16,6 +16,14 @@ export type PerformanceKeyword = {
   // libs/keyword-downloads-apportionment.ts. null when unranked; absent
   // until the next full list reload for a keyword just added this session.
   estimatedDownloads?: number | null;
+  // Not shown in this table; carried for the docked side pane's Inspector
+  // and Performance tabs, which read Keyword Research's row shape.
+  diff?: number;
+  chance?: number;
+  opportunity?: number | null;
+  relevancy?: number | null;
+  results?: number | null;
+  frozen?: boolean;
 };
 
 export type DateRange = { from: string; to: string };

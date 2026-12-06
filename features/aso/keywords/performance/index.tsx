@@ -8,7 +8,8 @@ import { useWorkspaceId } from "@/features/dashboard/WorkspaceContext";
 import { useNavigationGuard } from "@/features/dashboard/NavigationGuardContext";
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
-import { LiveSearchPanel } from "@/features/aso/keywords/research/LiveSearchPanel";
+import { useDockedInspector, InspectorSplit } from "@/features/aso/keywords/inspector/InspectorSplit";
+import { canUseInspector } from "@/features/aso/keywords/inspector/limits";
 import { fetchLiveSearchResults, resolveIpadOnlyClient } from "@/features/aso/keywords/research/liveSearch";
 import { PlanLimitMessage } from "@/features/subscription/PlanLimitMessage";
 import { FeatureLocked } from "@/features/subscription/FeatureLocked";
@@ -29,7 +30,8 @@ import {
 } from "./types";
 import { getStarred, toggleStarred, starTerms } from "@/libs/starred-keywords";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
-import type { DownloadsConnection } from "@/features/aso/keywords/research/types";
+import type { DownloadsConnection, Keyword } from "@/features/aso/keywords/research/types";
+import type { TrackedRowRefresh } from "@/app/api/keywords/inspect/route";
 import type { PerformanceSnapshotResult } from "@/app/api/keywords/performance-snapshots/route";
 import type { PerformanceReportResult } from "@/app/api/keywords/performance-report/route";
 import type { MonthCoverage } from "@/app/api/keywords/month-coverage/route";
@@ -97,7 +99,9 @@ export default function KeywordPerformancePage() {
   const [chartOpen, toggleChart] = usePersistedOpen("performance:visibility-chart-open");
   const [visibility, setVisibility] = useState<VisibilityHistoryResult>({});
   const [visibilityLoading, setVisibilityLoading] = useState(false);
-  const [liveSearchTerm, setLiveSearchTerm] = useState<string | null>(null);
+  // The same side pane as Keyword Research (Inspector, Long Tail,
+  // Performance), opened from a row's Details button or a row click.
+  const inspector = useDockedInspector(activeApp, !canUseInspector(planSlug));
   const [volumeHistoryTerm, setVolumeHistoryTerm] = useState<string | null>(null);
   const [rankHistory, setRankHistory] = useState<{ term: string; storeId: string } | null>(null);
   const [downloadsHistoryTerm, setDownloadsHistoryTerm] = useState<string | null>(null);
@@ -106,6 +110,8 @@ export default function KeywordPerformancePage() {
   // button in a loading state until the keyword is actually persisted, so
   // users don't refresh mid-add and lose it.
   const [pendingAdds, setPendingAdds] = useState(0);
+  // Lowercased terms some handleAddKeywords call is adding right now.
+  const addingTermsRef = useRef<Set<string>>(new Set());
   const [saveError, setSaveError] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const { setGuardMessage } = useNavigationGuard();
@@ -245,6 +251,12 @@ export default function KeywordPerformancePage() {
             starred: starred.has(s.term.toLowerCase()),
             loading: false,
             estimatedDownloads: s.estimatedDownloads,
+            diff: s.diff,
+            chance: s.chance,
+            opportunity: s.opportunity,
+            relevancy: s.relevancy,
+            results: s.results,
+            frozen: s.frozen,
           }))
         );
         if (needsMetrics.length) handleAddKeywords(needsMetrics, { silent: true });
@@ -258,10 +270,21 @@ export default function KeywordPerformancePage() {
   // shouldn't flip the "+Add" button into its spinner state or warn on
   // navigation away, both of which are about *this* add completing.
   async function handleAddKeywords(newTerms: string[], { silent = false }: { silent?: boolean } = {}) {
+    // Skips terms already in the table or still being added by another
+    // call. The ref, not `keywords`: the mount-time backfill calls this from
+    // a stale closure, and a term mid-add has no row until its reserve
+    // returns, so a second add in that window would show it twice.
     const existing = new Set(keywords.filter((k) => !k.loading).map((k) => k.term.toLowerCase()));
-    const fresh = newTerms.filter((t) => !existing.has(t.toLowerCase()));
+    const fresh = [...new Map(
+      newTerms
+        .filter((t) => !existing.has(t.toLowerCase()) && !addingTermsRef.current.has(t.toLowerCase()))
+        .map((t) => [t.toLowerCase(), t])
+    ).values()];
     if (!fresh.length) return;
     newTerms = fresh;
+    const claimed = newTerms.map((t) => t.toLowerCase());
+    claimed.forEach((t) => addingTermsRef.current.add(t));
+    const release = () => claimed.forEach((t) => addingTermsRef.current.delete(t));
 
     const store = activeApp?.store ?? "ios";
     const country = activeApp?.country ?? "us";
@@ -294,6 +317,7 @@ export default function KeywordPerformancePage() {
         const body: { error?: string } = await reserveRes.json().catch(() => ({}));
         setSaveError(body.error ?? "Couldn't save this keyword.");
         if (!silent) setPendingAdds((n) => n - 1);
+        release();
         return;
       }
     }
@@ -322,13 +346,15 @@ export default function KeywordPerformancePage() {
 
     try {
       const res = await fetch(`/api/keywords/metrics?${params}`);
-      const data: Record<string, { volume: number; rank: number | null }> = await res.json();
+      const data: Record<string, { volume: number; rank: number | null; diff?: number; chance?: number; opportunity?: number | null; results?: number | null }> = await res.json();
 
       setKeywords((prev) =>
         prev.map((k) => {
           if (!k.loading || !newTerms.includes(k.term)) return k;
           const m = data[k.term];
-          return m ? { ...k, volume: m.volume, rank: m.rank, loading: false } : { ...k, loading: false };
+          return m
+            ? { ...k, volume: m.volume, rank: m.rank, diff: m.diff, chance: m.chance, opportunity: m.opportunity, results: m.results, loading: false }
+            : { ...k, loading: false };
         })
       );
 
@@ -382,6 +408,7 @@ export default function KeywordPerformancePage() {
       );
     } finally {
       if (!silent) setPendingAdds((n) => n - 1);
+      release();
     }
   }
 
@@ -478,14 +505,39 @@ export default function KeywordPerformancePage() {
     persistRemoval(terms);
   }
 
-  // Live Search's "add as competitor" button saves directly via /api/competitors
-  // (it doesn't go through handleCompetitorsChange), so mirror the addition here
-  // to keep this page's competitor list in sync without a reload.
-  function handleCompetitorAddedFromLiveSearch(competitor: CompetitorApp) {
+  // The Inspector's "add as competitor" button saves directly via
+  // /api/competitors (it doesn't go through handleCompetitorsChange), so
+  // mirror the addition here to keep this page's competitor list in sync
+  // without a reload.
+  function handleCompetitorAdded(competitor: CompetitorApp) {
     setCompetitors((prev) =>
       prev.some((c) => c.storeId === competitor.storeId) ? prev : [...prev, competitor]
     );
   }
+
+  // An inspection rewrites the tracked row with fresh numbers and records
+  // today's rank, so pick both up: the row here, the snapshots via a reload.
+  function handleRowRefreshed(term: string, row: TrackedRowRefresh) {
+    setKeywords((prev) => prev.map((k) => k.term.toLowerCase() === term ? { ...k, ...row } : k));
+    setSnapshotsRefreshKey((k) => k + 1);
+  }
+
+  // The pane reads Keyword Research's row shape (Performance tab, chance).
+  const paneKeywords: Keyword[] = useMemo(() => keywords.map((k) => ({
+    keyword: k.term,
+    volume: k.volume,
+    diff: k.diff ?? 0,
+    chance: k.chance ?? 0,
+    opportunity: k.opportunity,
+    relevancy: k.relevancy,
+    rank: k.rank,
+    results: k.results,
+    starred: k.starred,
+    loading: k.loading,
+    frozen: k.frozen,
+    estimatedDownloads: k.estimatedDownloads,
+  })), [keywords]);
+  const paneTrackedTerms = useMemo(() => new Set(keywords.map((k) => k.term.toLowerCase())), [keywords]);
 
   // Prev vs Latest performance: the two most recent real Volume/Rank snapshots
   // we have for each keyword, whatever dates those happen to be — snapshots
@@ -593,8 +645,8 @@ export default function KeywordPerformancePage() {
     return () => clearInterval(t);
   }, [coverageIncomplete]);
 
-  // Bumped after a Live Search closes, so a freshly recorded rank shows up
-  // without the user having to leave and re-enter the page.
+  // Bumped after the Inspector refreshes a row, so a freshly recorded rank
+  // shows up without the user having to leave and re-enter the page.
   const [snapshotsRefreshKey, setSnapshotsRefreshKey] = useState(0);
 
   // POST: 800+ terms in a query string overflow the URL limit. A failed
@@ -778,7 +830,20 @@ export default function KeywordPerformancePage() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto">
+      <InspectorSplit
+        inspector={inspector}
+        trackedTerms={paneTrackedTerms}
+        onTrack={(terms) => handleAddKeywords(terms)}
+        app={activeApp}
+        keywords={paneKeywords}
+        downloadsConnection={downloadsConnection}
+        competitors={competitors}
+        onCompetitorAdded={handleCompetitorAdded}
+        onRowRefreshed={handleRowRefreshed}
+        tourStep={null}
+        onAdvanceTour={() => {}}
+      >
+      <div className="flex-1 min-w-0 overflow-y-auto">
         <CompetitorsStrip
           activeApp={activeApp}
           competitors={competitors}
@@ -824,7 +889,8 @@ export default function KeywordPerformancePage() {
           onStarSelected={handleStarSelected}
           onRemoveKeyword={handleRemoveKeyword}
           onRemoveSelected={handleRemoveSelected}
-          onLiveSearch={setLiveSearchTerm}
+          onInspect={inspector.selectKeyword}
+          inspectedKeyword={inspector.inspectedKeyword}
           onViewVolumeHistory={setVolumeHistoryTerm}
           onViewRankHistory={(term, storeId) => setRankHistory({ term, storeId })}
           onViewDownloadsHistory={setDownloadsHistoryTerm}
@@ -840,19 +906,7 @@ export default function KeywordPerformancePage() {
           monthCoverage={coverageIncomplete ? monthCoverage : null}
         />
       </div>
-
-      {liveSearchTerm && (
-        <LiveSearchPanel
-          keyword={liveSearchTerm}
-          store={activeApp.store ?? "ios"}
-          country={activeApp.country ?? "us"}
-          onClose={() => {
-            setLiveSearchTerm(null);
-            setSnapshotsRefreshKey((k) => k + 1);
-          }}
-          onCompetitorAdded={handleCompetitorAddedFromLiveSearch}
-        />
-      )}
+      </InspectorSplit>
 
       {volumeHistoryTerm && (
         <VolumeHistoryPanel
