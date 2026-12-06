@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/libs/supabase/admin";
 import { fetchDailyDownloads } from "./apple";
 import { fetchMonthlyInstalls } from "./google";
-import type { StoreCredential } from "./types";
+import { isTransientStatus, type StoreCredential } from "./types";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 type SyncResult = { ok: true } | { ok: false; error: string };
@@ -66,6 +66,11 @@ export async function syncAppDownloads(appId: string, admin: AdminClient): Promi
 
   const fetched: DownloadRow[] = [];
   let fatalError: string | null = null;
+  // A provider outage (5xx / 429) says nothing about the credential, so it
+  // must not flip the connection to "error": the cron only syncs
+  // "connected" rows, so one bad night would otherwise stop syncing for
+  // good until the user reconnects.
+  let transient = false;
 
   if (credential.provider === "apple") {
     for (const date of missingDates) {
@@ -74,6 +79,7 @@ export async function syncAppDownloads(appId: string, admin: AdminClient): Promi
         fetched.push({ app_id: appId, recorded_on: date, downloads: result.downloads });
       } else if (!result.reportMissing) {
         fatalError = `App Store Connect returned an error (status ${result.status}).`;
+        transient = isTransientStatus(result.status);
         break;
       }
       // reportMissing: not generated yet — a later run picks it up
@@ -91,6 +97,7 @@ export async function syncAppDownloads(appId: string, admin: AdminClient): Promi
       if (!result.ok) {
         if (result.reportMissing) continue;
         fatalError = result.error;
+        transient = !!result.transient;
         break;
       }
       for (const date of dates) {
@@ -108,6 +115,8 @@ export async function syncAppDownloads(appId: string, admin: AdminClient): Promi
   if (fetched.length) {
     await admin.from("app_download_history").upsert(fetched, { onConflict: "app_id,recorded_on" });
   }
+
+  if (fatalError && transient) return { ok: false, error: fatalError };
 
   if (fatalError) {
     await admin.from("app_store_connections")

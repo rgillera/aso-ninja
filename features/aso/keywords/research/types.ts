@@ -25,6 +25,7 @@ export type Keyword = {
 // app, it'll auto-connect" from "needs credentials entered from scratch" —
 // see app/api/keywords/list/route.ts. asOf: the YYYY-MM-DD day the
 // per-keyword estimates are split from (estimates are per day, not totals).
-export type DownloadsConnection = { connected: boolean; pending: boolean; bundleHasCredential?: boolean; asOf?: string | null };
+// syncError: the connection exists but its last sync failed (last_error).
+export type DownloadsConnection = { connected: boolean; pending: boolean; bundleHasCredential?: boolean; syncError?: string | null; asOf?: string | null };
 
 export type RankPill = typeof import("./constants").RANK_PILLS[number];

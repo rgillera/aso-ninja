@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import type { GoogleStoreCredential } from "./types";
+import { isTransientStatus, type GoogleStoreCredential } from "./types";
 
 type ServiceAccountKey = { client_email: string; private_key: string };
 
@@ -83,7 +83,7 @@ const COUNTRY_COLUMN = "Country";
 
 export type GoogleMonthlyInstallsResult =
   | { ok: true; byDate: Record<string, number> }
-  | { ok: false; error: string; reportMissing: boolean };
+  | { ok: false; error: string; reportMissing: boolean; transient?: boolean };
 
 // yyyyMM: e.g. "202610". packageName: the app's Play Store package id
 // (apps.store_id for Android). countryCode: the app row's storefront
@@ -127,7 +127,12 @@ export async function fetchMonthlyInstalls(
         reportMissing: false,
       };
     }
-    return { ok: false, error: `Cloud Storage returned an unexpected error (status ${objectRes.status}).`, reportMissing: false };
+    return {
+      ok: false,
+      error: `Cloud Storage returned an unexpected error (status ${objectRes.status}).`,
+      reportMissing: false,
+      transient: isTransientStatus(objectRes.status),
+    };
   }
 
   const text = decodeStorageObject(await objectRes.arrayBuffer());

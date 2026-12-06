@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
       .eq("app_id", appId),
     supabase
       .from("app_store_connections")
-      .select("status, last_synced_on")
+      .select("status, last_synced_on, last_error")
       .eq("app_id", appId)
       .maybeSingle(),
     supabase
@@ -202,8 +202,15 @@ export async function GET(request: NextRequest) {
   // ...000006_app_store_credential_rpcs_v2.sql) wire this app's connection up
   // automatically the moment it's followed — no credentials to re-enter, so
   // the UI can say "Follow to enable" instead of "Not connected".
+  // A connection row in "error" state means the credential is already wired
+  // up for this app but its last sync failed: say so, rather than "Follow to
+  // enable", which would point a user who already follows it nowhere.
+  const syncError = hasDownloadsAccess && connectionResult.data?.status === "error"
+    ? connectionResult.data.last_error ?? "The last sync failed."
+    : null;
+
   let bundleHasCredential = false;
-  if (!connected && hasDownloadsAccess && appResult.data?.workspace_id) {
+  if (!connectionResult.data && hasDownloadsAccess && appResult.data?.workspace_id) {
     const { data: credential } = await supabase
       .from("app_store_credentials")
       .select("id")
@@ -217,7 +224,7 @@ export async function GET(request: NextRequest) {
   // asOf: the single day whose real total the per-keyword split above is
   // based on, so the UI can say which day the numbers are for.
   const asOf = hasDownloadsAccess ? downloadsResult.data?.recorded_on ?? null : null;
-  const downloadsConnection = { connected, pending, bundleHasCredential, asOf };
+  const downloadsConnection = { connected, pending, bundleHasCredential, syncError, asOf };
 
   return NextResponse.json({ keywords, downloadsConnection });
 }

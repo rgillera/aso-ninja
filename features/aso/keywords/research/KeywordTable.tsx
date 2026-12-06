@@ -231,7 +231,15 @@ function PendingSyncCell() {
   return <ClockIcon className="size-4 text-gray-600 light:text-gray-400 animate-pulse" />;
 }
 
-function ConnectDownloadsCell({ bundleHasCredential }: { bundleHasCredential?: boolean }) {
+function ConnectDownloadsCell({ bundleHasCredential, syncError }: { bundleHasCredential?: boolean; syncError?: string | null }) {
+  if (syncError) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-amber-500 light:text-amber-600">
+        Sync error
+        <ColumnTooltip text={`${syncError} Use the settings (gear) icon next to the app name in the header above to reconnect.`} />
+      </span>
+    );
+  }
   if (bundleHasCredential) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
@@ -677,7 +685,7 @@ export function KeywordTable({
         downloadsLocked
           ? <LockedCell plan="Pro" title="Est. Downloads requires the Pro plan" />
           : !downloadsConnection?.connected
-          ? <ConnectDownloadsCell bundleHasCredential={downloadsConnection?.bundleHasCredential} />
+          ? <ConnectDownloadsCell bundleHasCredential={downloadsConnection?.bundleHasCredential} syncError={downloadsConnection?.syncError} />
           : downloadsConnection.pending
           ? <PendingSyncCell />
           : row.estimatedDownloads != null

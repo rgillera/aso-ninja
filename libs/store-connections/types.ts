@@ -30,3 +30,10 @@ export type OtherAppsResult = {
   connected: string[];
   failed: { name: string; error: string }[];
 };
+
+// Provider-side failures (outage, rate limit) that say nothing about whether
+// the credential works, so a sync hitting one is retried rather than marking
+// the connection broken.
+export function isTransientStatus(status: number): boolean {
+  return status >= 500 || status === 429;
+}

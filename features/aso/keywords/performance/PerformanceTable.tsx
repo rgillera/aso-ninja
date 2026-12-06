@@ -179,7 +179,7 @@ function VolumeCell({ value, growth, searchesLocked, onClick }: { value: number 
 // libs/keyword-downloads-apportionment.ts. Not connected / still syncing
 // read as plain muted text rather than a clickable value, since there's
 // nothing to drill into yet.
-function DownloadsCell({ value, connected, pending, locked, bundleHasCredential, asOf, onClick }: { value: number | null | undefined; connected: boolean; pending: boolean; locked: boolean; bundleHasCredential?: boolean; asOf?: string | null; onClick: () => void }) {
+function DownloadsCell({ value, connected, pending, locked, bundleHasCredential, syncError, asOf, onClick }: { value: number | null | undefined; connected: boolean; pending: boolean; locked: boolean; bundleHasCredential?: boolean; syncError?: string | null; asOf?: string | null; onClick: () => void }) {
   if (locked) {
     return (
       <span
@@ -188,6 +188,17 @@ function DownloadsCell({ value, connected, pending, locked, bundleHasCredential,
       >
         <LockClosedIcon className="size-2.5" />
         Pro
+      </span>
+    );
+  }
+  if (!connected && syncError) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-amber-500 light:text-amber-600">
+        Sync error
+        <InformationCircleIcon
+          className="size-3.5 shrink-0"
+          title={`${syncError} Use the settings (gear) icon next to the app name in the header above to reconnect.`}
+        />
       </span>
     );
   }
@@ -591,6 +602,7 @@ export function PerformanceTable({
                           pending={!!downloadsConnection?.pending}
                           locked={downloadsLocked}
                           bundleHasCredential={downloadsConnection?.bundleHasCredential}
+                          syncError={downloadsConnection?.syncError}
                           asOf={downloadsConnection?.asOf}
                           onClick={() => onViewDownloadsHistory(k.term)}
                         />
