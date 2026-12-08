@@ -28,6 +28,9 @@ export type AppSearchResult = {
   price: string;
   inAppPurchases: boolean;
   screenshotUrls: string[];
+  // ms epoch of the current version's release, when the store gave it (App
+  // Store search; Play only with a detail lookup). Feeds Beatable spots.
+  updatedAt?: number;
 };
 
 // Records the "checked, not found" marker (null position) for a tracked app
@@ -138,6 +141,7 @@ export async function GET(request: NextRequest) {
         price:          (a.formattedPrice ?? "Free") as string,
         inAppPurchases: !!(a.minimumOsVersion) && (a.trackPrice === 0 || a.trackPrice === undefined),
         screenshotUrls: [],
+        updatedAt:      a.currentVersionReleaseDate ? Date.parse(a.currentVersionReleaseDate) || undefined : undefined,
       }));
 
       // Persist today's rankings to history (fire-and-forget)
@@ -207,6 +211,7 @@ export async function GET(request: NextRequest) {
       details.forEach((d, i) => {
         if (d.status === "fulfilled") {
           apps[i].ratingCount = (d.value.ratings ?? 0) as number;
+          if (typeof d.value.updated === "number") apps[i].updatedAt = d.value.updated;
           apps[i].subtitle = decodeHtmlEntities((d.value.summary ?? "") as string);
         }
       });

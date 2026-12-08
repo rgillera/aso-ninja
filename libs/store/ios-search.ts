@@ -3,7 +3,13 @@ import { appleSearchFetch } from "@/libs/store/apple-search";
 // No Next.js imports here on purpose: the store worker (worker/) bundles this
 // file outside Next. Re-exported from libs/keyword-relevancy.ts for existing callers.
 
-export type RawIosApp = { trackId: number; trackName: string; userRatingCount: number; artworkUrl: string };
+// averageUserRating / currentVersionReleaseDate feed Beatable spots (see
+// libs/keyword-signals.ts); optional because older cached raw_apps rows
+// don't have them.
+export type RawIosApp = {
+  trackId: number; trackName: string; userRatingCount: number; artworkUrl: string;
+  averageUserRating?: number | null; currentVersionReleaseDate?: string | null;
+};
 
 // Live iTunes search, no persistence — callers that need to write results
 // into keyword_volume_history/keyword_rankings_history do so themselves
@@ -23,5 +29,7 @@ export async function searchIosLive(term: string, country: string, device: "ipho
     trackName: a.trackName ?? "",
     userRatingCount: a.userRatingCount ?? 0,
     artworkUrl: a.artworkUrl512 ?? a.artworkUrl100 ?? "",
+    averageUserRating: typeof a.averageUserRating === "number" ? a.averageUserRating : null,
+    currentVersionReleaseDate: a.currentVersionReleaseDate ?? null,
   }));
 }

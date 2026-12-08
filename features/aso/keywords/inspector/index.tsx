@@ -45,6 +45,8 @@ import type { CompetitorApp } from "@/features/aso/keywords/research/ManageCompe
 import { formatDownloads, formatRevenue } from "@/libs/store/estimateFormat";
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import { AppHeader } from "@/features/aso/AppHeader";
+import { BEATABLE_RANGE, WEAK_RATING_COUNT, WEAK_STARS, OFF_TARGET_RELEVANCY, BRAND_RELEVANCY, beatableReasons, relevancyReason, type KeywordSignals } from "@/libs/keyword-signals";
+import { newEntrantsLine } from "@/features/aso/keywords/KeywordSignals";
 
 type Store = "ios" | "android";
 
@@ -68,17 +70,11 @@ const NUMBER_FORMATTER = new Intl.NumberFormat("en-US");
 
 // "Beatable spots": a top-10 app this thin is one an ordinary app can
 // realistically displace, even when Difficulty (top-5 average) looks high.
-const WEAK_SPOT_RANGE = 10;
-const WEAK_RATING_COUNT = 5_000;
-const WEAK_STARS = 3.5;
-// Pro: a top-10 app this poor a fit for the keyword (see the relevancy
-// column) ranks on title words or authority, not intent, so a well-matched
-// app can take its spot. Below rule 4's "secondary use case" band.
-const WEAK_RELEVANCY = 40;
-
-// The batch prompt scores a brand 90-100 for its own app and 0-10 for
-// every other (embeddings lift those to roughly 20-30).
-const BRAND_RELEVANCY = 90;
+// The rules live in libs/keyword-signals.ts, shared with Keyword Research's
+// Beatable column, so both count the same apps.
+const WEAK_SPOT_RANGE = BEATABLE_RANGE;
+// WEAK_RELEVANCY / BRAND_RELEVANCY: see libs/keyword-signals.ts, where the
+// table's count applies the same relevancy rule once these scores are stored.
 
 type WeakSpot = { app: AppSearchResult; reasons: string[] };
 
@@ -95,7 +91,7 @@ function brandSearchApp(apps: AppSearchResult[], store: Store, relevancy: Record
   });
   const brand = scored.filter((s) => s.score >= BRAND_RELEVANCY);
   if (scored.length < 4 || brand.length !== 1) return null;
-  return scored.every((s) => s === brand[0] || s.score < WEAK_RELEVANCY) ? brand[0].app : null;
+  return scored.every((s) => s === brand[0] || s.score < OFF_TARGET_RELEVANCY) ? brand[0].app : null;
 }
 
 // A rating count is only trusted when the store actually returned one: App
@@ -107,14 +103,15 @@ function findWeakSpots(apps: AppSearchResult[], store: Store, excludeStoreId?: s
   return apps.slice(0, WEAK_SPOT_RANGE).flatMap((app) => {
     const id = store === "ios" ? String(app.trackId) : app.appId;
     if (excludeStoreId && id === excludeStoreId) return [];
-    const reasons: string[] = [];
     const countKnown = store === "ios" || app.ratingCount > 0;
-    if (countKnown && app.ratingCount < WEAK_RATING_COUNT) {
-      reasons.push(app.ratingCount === 0 ? "no ratings yet" : `only ${formatCount(app.ratingCount)} ratings`);
-    }
-    if (app.rating > 0 && app.rating < WEAK_STARS) reasons.push(`rated ${app.rating.toFixed(1)}★`);
+    const reasons = beatableReasons({
+      ratingCount: countKnown ? app.ratingCount : null,
+      stars: app.rating > 0 ? app.rating : null,
+      updatedAt: app.updatedAt ?? null,
+    });
     const score = id ? relevancy?.[id] : undefined;
-    if (score !== undefined && score < WEAK_RELEVANCY) reasons.push("off-target");
+    const fitReason = relevancyReason(score);
+    if (fitReason) reasons.push(fitReason);
     return reasons.length ? [{ app, reasons }] : [];
   });
 }
@@ -671,6 +668,9 @@ export type InspectorDock = {
   // The table row this inspection just rewrote (see refreshTrackedRow in
   // the inspect route), so Research's table shows the same numbers.
   onRowRefreshed?: (term: string, row: TrackedRowRefresh) => void;
+  // Beatable recounted once the top apps' relevancy is in (it adds
+  // "off-target" / "side feature" spots), so the table row matches the card.
+  onSignalsRefreshed?: (term: string, signals: KeywordSignals) => void;
   // The onboarding tour's step, which Keywords Research owns; the
   // Inspector shows "inspectorSearches" and "inspectorRank".
   tourStep?: TourStep | null;
@@ -1014,6 +1014,7 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
       const data = res.ok ? ((await res.json()) as InspectorRelevancy) : null;
       if (id !== requestId.current) return;
       setRelevancy(data?.scores ?? {});
+      if (data?.signals) dock?.onSignalsRefreshed?.(q.term.toLowerCase().trim(), data.signals);
       if (yourId) setYourRelevancy({ storeId: yourId, score: data?.yours });
     } catch {
       if (id !== requestId.current) return;
@@ -1237,7 +1238,15 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
     : undefined;
   const ratingsMedian = sameStore && query && apps ? topRatingsMedian(apps, query.store, yourStoreId) : null;
   const brandApp = query && apps ? brandSearchApp(apps, query.store, shownRelevancy) : null;
-  const weakSpots = query && apps ? findWeakSpots(apps, query.store, yourStoreId, brandApp ? null : shownRelevancy) : [];
+  // Your rank inside the top 10, if any: only spots above it are openings,
+  // since apps below you are ones you already beat (same as the table's
+  // Beatable column, see beatableAbove).
+  const yourTopRank = sameStore && yourRankIdx >= 0 && yourRankIdx < WEAK_SPOT_RANGE ? yourRankIdx + 1 : null;
+  const holdsTop = yourTopRank === 1;
+  const spotsScope = yourTopRank ? `above your #${yourTopRank}` : `in the top ${WEAK_SPOT_RANGE}`;
+  const weakSpots = query && apps
+    ? findWeakSpots(apps, query.store, yourStoreId, brandApp ? null : shownRelevancy).filter(({ app }) => !yourTopRank || app.position < yourTopRank)
+    : [];
   // Relevancy scores are in (and it isn't a brand search), so the openings
   // and their copy count fit too.
   const fitCounted = !brandApp && !!shownRelevancy && Object.keys(shownRelevancy).length > 0;
@@ -1276,9 +1285,11 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
         // both weigh on ranking), so it's a rule they can apply to any
         // keyword. "Weigh on", not "decide": downloads and other signals
         // count too. "Relevancy" matches the table's column name.
-        ? <>Relevancy and ratings both weigh on ranking, so the {weakSpots.length === 1 ? "app" : `${weakSpots.length} apps`} in the top {WEAK_SPOT_RANGE} with {fitCounted ? "low relevancy, few ratings or low stars" : "few ratings or low stars"} {weakSpots.length === 1 ? "is" : "are"} the <span className="font-semibold text-white light:text-gray-900">easiest {weakSpots.length === 1 ? "spot" : "spots"} to take</span>.</>
+        ? <>Relevancy and ratings both weigh on ranking, so the {weakSpots.length === 1 ? "app" : `${weakSpots.length} apps`} {spotsScope} with {fitCounted ? "low relevancy, few ratings, low stars or no recent update" : "few ratings, low stars or no recent update"} {weakSpots.length === 1 ? "is" : "are"} the <span className="font-semibold text-white light:text-gray-900">easiest {weakSpots.length === 1 ? "spot" : "spots"} to take</span>.</>
         : sameStore && yourRankIdx >= 0 && yourRankIdx < WEAK_SPOT_RANGE
-          ? <>Every other app in the top {WEAK_SPOT_RANGE} is well established, so this spot is worth holding on to.</>
+          ? holdsTop
+            ? <>You hold the top spot, so this one is worth holding on to.</>
+            : <>Every app above you is well established, so this spot is worth holding on to.</>
           : <>Every app in the top {WEAK_SPOT_RANGE} has {fitCounted ? "high relevancy and plenty of ratings" : "plenty of ratings"}, so a keyword with lower Difficulty may be a better first target.</>}
     </>
   );
@@ -1614,18 +1625,18 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
                       above the rank row. With no openings
                       it stays a plain card, since there's nothing to act on. */}
                   <div className={`order-first rounded-2xl p-4 ring-1 ${
-                    weakSpots.length > 0
+                    weakSpots.length > 0 || holdsTop
                       ? "bg-emerald-500/[0.07] ring-emerald-500/30 light:bg-emerald-50/70 light:ring-emerald-600/25"
                       : "bg-amber-500/[0.06] ring-amber-500/25 light:bg-amber-50/70 light:ring-amber-600/20"
                   }`}>
                     <div className="flex items-center gap-2">
                       <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${
-                        weakSpots.length > 0 ? "bg-emerald-500/15 text-emerald-400 light:text-emerald-700" : "bg-amber-500/15 text-amber-400 light:text-amber-700"
+                        weakSpots.length > 0 || holdsTop ? "bg-emerald-500/15 text-emerald-400 light:text-emerald-700" : "bg-amber-500/15 text-amber-400 light:text-amber-700"
                       }`}>
                         <LightBulbIcon className="size-4" />
                       </span>
                       <p className="flex-1 text-sm font-semibold text-white light:text-gray-900">
-                        Beatable spots in the top {WEAK_SPOT_RANGE}
+                        Beatable spots {spotsScope}
                       </p>
                       {weakSpots.length > 0 && (
                         <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 light:text-emerald-700">
@@ -1655,6 +1666,11 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
                           </li>
                         ))}
                       </ul>
+                    ) : holdsTop ? (
+                      <p className="mt-2 text-xs text-gray-400 light:text-gray-600">
+                        <span className="font-semibold text-emerald-300 light:text-emerald-700">You hold #1.</span>{" "}
+                        There&apos;s no spot above you to take, so the work here is keeping it.
+                      </p>
                     ) : (
                       // Amber, not red: a competitive keyword isn't an
                       // error. One line on why, one link to the next step
@@ -1662,7 +1678,7 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
                       <>
                         <p className="mt-2 text-xs text-gray-400 light:text-gray-600">
                           <span className="font-semibold text-amber-300 light:text-amber-700">No easy openings.</span>{" "}
-                          Every app here has {formatCount(WEAK_RATING_COUNT)}+ ratings and {WEAK_STARS}+ stars{fitCounted ? ", and fits the keyword" : ""}.
+                          Every app {yourTopRank ? "above you" : "here"} has {formatCount(WEAK_RATING_COUNT)}+ ratings, {WEAK_STARS}+ stars, an update this year{fitCounted ? ", and is highly relevant to this keyword" : ""}.
                         </p>
                         {dock?.onLongTail ? (
                           <button
@@ -1690,8 +1706,11 @@ export default function KeywordInspectorPage({ dock }: { dock?: InspectorDock } 
                     )}
                     {weakSpots.length > 0 && (
                       <p className="mt-3 text-[11px] text-gray-500">
-                        Apps with under {formatCount(WEAK_RATING_COUNT)} ratings{fitCounted ? `, below ${WEAK_STARS} stars, or under ${WEAK_RELEVANCY} relevancy` : ` or below ${WEAK_STARS} stars`} are the easiest to outrank.
+                        Apps with under {formatCount(WEAK_RATING_COUNT)} ratings, below {WEAK_STARS} stars, no update in a year{fitCounted ? ", or that aren't highly relevant to this keyword" : ""} are the easiest to outrank.
                       </p>
+                    )}
+                    {newEntrantsLine(metrics?.signals?.newEntrants) && (
+                      <p className="mt-2 text-[11px] text-gray-500">{newEntrantsLine(metrics?.signals?.newEntrants)}</p>
                     )}
                   </div>
                 </section>

@@ -31,12 +31,14 @@ import { ProLockedHint } from "@/features/aso/keywords/ProLockedHint";
 import { usePlanSlug, useTrialEndsAt } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
 import { estimateDailyImpressions, estimateDailySearches, estimatePotentialImpressions, formatEstimate, POTENTIAL_RANK } from "@/libs/keyword-impressions";
-import { getVisibleColumns, saveVisibleColumns } from "@/libs/keyword-table-columns";
+import { getVisibleColumns, saveVisibleColumns, getSeenColumns, saveSeenColumns } from "@/libs/keyword-table-columns";
 import { TourTooltip, TourPulse } from "@/features/onboarding/TourTooltip";
 import { TOUR_STEPS, type TourStep } from "@/features/onboarding/tour";
 import type { Keyword, DownloadsConnection } from "./types";
 import { unrankedLabel } from "@/features/aso/keywords/performance/types";
 import { isRestrictedSearch, RESTRICTED_SEARCH_HINT } from "@/libs/keyword-restricted";
+import { BeatableCell } from "@/features/aso/keywords/KeywordSignals";
+import { beatableAbove } from "@/libs/keyword-signals";
 
 // Hard plan-tier lock: Est. Downloads, Potential Impressions, and (on Free,
 // which has no scoring pool) Relevancy & Opportunity all need Pro — same emerald/violet tier coloring as nameColor() in
@@ -194,6 +196,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { key: "volume", label: "Volume", defaultVisible: true, tooltip: "Estimated search demand (0–100), based on App Store and Google Play search signals. Higher = more demand. Most precise in larger markets, and best for comparing keywords within the same country." },
   { key: "results", label: "Results", defaultVisible: false, tooltip: "How many apps show up for this keyword. More results = more competition." },
   { key: "diff", label: "Difficulty", defaultVisible: true, tableLabel: "Diff.", tooltip: "How hard it is to rank for this keyword (0–100). Higher = harder." },
+  { key: "beatable", label: "Beatable Spots", tableLabel: "Beatable", isNew: true, defaultVisible: true, tooltip: "How many top-10 apps ranked above yours are easy to outrank: under 5K ratings, under 3.5 stars, no update in a year, or not highly relevant to the keyword. More beatable spots = easier to climb, even when Difficulty is high." },
   { key: "chance", label: "Chance", defaultVisible: true, tooltip: "Your likelihood of ranking for this keyword (0–100). Higher = better." },
   { key: "relevancy", label: "Relevancy", defaultVisible: true, smart: true, tooltip: "How well your app serves what people searching this keyword want (0–100), judged on what your app does, not on which words are in your listing. Higher = better fit." },
   { key: "opportunity", label: "Opportunity", defaultVisible: true, smart: true, tooltip: "How valuable this keyword is for your app, combining demand, ranking chance and relevancy. Higher = better." },
@@ -300,7 +303,16 @@ export function KeywordTable({
   useEffect(() => {
     const saved = getVisibleColumns();
     if (!saved) return;
-    queueMicrotask(() => setVisibleCols(saved));
+    // A saved selection predates any column added since: show the new
+    // default-visible ones once, then remember they've been offered.
+    // No seen list yet (saved before it existed): everything but the
+    // columns flagged new counts as already offered.
+    const seen = getSeenColumns() ?? new Set(COLUMN_DEFS.filter((c) => !c.isNew).map((c) => c.key));
+    const added = COLUMN_DEFS.filter((c) => c.defaultVisible && !seen.has(c.key)).map((c) => c.key);
+    const next = added.length ? new Set([...saved, ...added]) : saved;
+    if (added.length) saveVisibleColumns(next);
+    saveSeenColumns(COLUMN_DEFS.map((c) => c.key));
+    queueMicrotask(() => setVisibleCols(next));
   }, []);
 
   const [colPickerOpen, setColPickerOpen] = useState(false);
@@ -476,7 +488,7 @@ export function KeywordTable({
   // Sorting a Pro-locked column would still reveal its values through the
   // row order, so those headers aren't sortable below Pro.
   function isSortLocked(key: string) {
-    return (downloadsLocked && (key === "potentialImpressions" || key === "estimatedDownloads"))
+    return (downloadsLocked && (key === "potentialImpressions" || key === "estimatedDownloads" || key === "beatable"))
       || (scoresLocked && (key === "relevancy" || key === "opportunity"));
   }
 
@@ -536,6 +548,15 @@ export function KeywordTable({
         if (ar) return 1;
         if (br) return -1;
         av = a[sortKey]; bv = b[sortKey];
+      } else if (sortKey === "beatable") {
+        // No signals yet always sorts to the end.
+        // Counted above the app's own rank, as the cell shows it.
+        const an = a.signals?.beatableChecked ? beatableAbove(a.signals, a.rank).beatableCount : null;
+        const bn = b.signals?.beatableChecked ? beatableAbove(b.signals, b.rank).beatableCount : null;
+        if (an === null && bn === null) return 0;
+        if (an === null) return 1;
+        if (bn === null) return -1;
+        av = an; bv = bn;
       } else if (sortKey === "rank") {
         // null (unranked) always sorts to the end
         if (a.rank === null && b.rank === null) return 0;
@@ -594,6 +615,11 @@ export function KeywordTable({
       case "opportunity": return row.opportunity ?? "";
       case "potentialImpressions": return downloadsLocked ? "" : estimatePotentialImpressions(row.volume, row.rank);
       case "results": return row.results ?? "";
+      case "beatable": {
+        if (downloadsLocked || !row.signals?.beatableChecked) return "";
+        const s = beatableAbove(row.signals, row.rank);
+        return `${s.beatableCount}/${s.beatableChecked}`;
+      }
       case "diff":
       case "chance": return isRestrictedRow(row) ? "" : row[colKey];
       default: return (row as unknown as Record<string, number>)[colKey] ?? "";
@@ -669,6 +695,13 @@ export function KeywordTable({
           ? <HoverTooltip text={<ProLockedHint label="Est. impressions per day" footer={playNote} />}>{label}</HoverTooltip>
           : <span title={playNote ? `${playNote}\n${impressionsTitle(row)}` : impressionsTitle(row)}>{label}</span>;
       }
+      case "beatable": return (
+        downloadsLocked
+          ? <LockedCell plan="Pro" title="Beatable Spots requires the Pro plan" />
+          : row.signals === undefined && row.loading
+          ? <ClockIcon className="size-4 text-gray-600 light:text-gray-400 animate-pulse" />
+          : <BeatableCell signals={row.signals} rank={row.rank} />
+      );
       case "results": return (
         row.results != null
           ? <span className="text-sm text-gray-300 light:text-gray-700">{row.results.toLocaleString()}</span>

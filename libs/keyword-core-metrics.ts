@@ -6,6 +6,7 @@ import { createAdminClient } from "@/libs/supabase/admin";
 import { type RawIosApp, getCachedIosSearch, searchIosLive } from "@/libs/keyword-relevancy";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import { playLang } from "@/libs/store/play-language";
+import { writeKeywordSignals, signalAppsFromIos, signalAppsFromAndroid } from "@/libs/keyword-signals";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -129,6 +130,7 @@ export async function fetchIosCoreMetrics(
     // the upsert is keyed on (term/keyword,store,country,recorded_on[,app_id]),
     // so re-writing the same day's data here is a no-op, not a duplicate.
     await persistIosSearch(supabase, term, country, apps, volume, diff);
+    await writeKeywordSignals(supabase, { term, store: "ios", country, top: signalAppsFromIos(apps) });
     // No results means no top-5 ratings to score diff from, unless the store
     // is hiding a popular term's results: then tracked rows still need
     // Chance 0 (see libs/keyword-restricted.ts).
@@ -189,21 +191,23 @@ export async function fetchAndroidCoreMetrics(
     // A failed detail lookup (transient error, rate limit) isn't the same
     // signal as "0 ratings" — null so it's excluded from the average instead
     // of dragging diff down for reasons unrelated to actual competition.
-    const top5RatingCounts = await Promise.all(
+    // The same lookup also gives the update date, for Beatable spots.
+    const top5Details = await Promise.all(
       apps.slice(0, 5).map(async (r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
         try {
           const full: any = await api.app({ appId: r.appId, country: normCountry, lang: playLang(country) }); // eslint-disable-line @typescript-eslint/no-explicit-any
-          return (full?.ratings ?? full?.reviews ?? 0) as number;
+          return { ratings: (full?.ratings ?? full?.reviews ?? 0) as number, updated: typeof full?.updated === "number" ? full.updated as number : null };
         } catch {
           return null;
         }
       })
     );
-    const resolvedRatingCounts = top5RatingCounts.filter((n): n is number => n !== null);
+    const resolvedRatingCounts = top5Details.filter((d) => d !== null).map((d) => d!.ratings);
     const diff = computeDiff(resolvedRatingCounts);
 
     // Re-writing the same day's data is a no-op via the upsert's onConflict key, not a duplicate.
     await persistAndroidSearch(supabase, term, normCountry, apps, volume);
+    await writeKeywordSignals(supabase, { term, store: "android", country: normCountry, top: signalAppsFromAndroid(apps, top5Details) });
     // Every top-5 detail lookup failing scores diff from 0 ratings, which
     // says nothing about competition: leave the tracked rows alone then.
     const restricted = isRestrictedSearch(apps.length, volume);

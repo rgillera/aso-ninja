@@ -238,6 +238,7 @@ export default function KeywordSimulator() {
         hasCachedMetrics: false,
         estimatedDownloads: null,
         frozen: false,
+        signals: null,
       })),
       ...prev,
     ]);

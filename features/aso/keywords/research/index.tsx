@@ -22,6 +22,7 @@ import { useSidebarTour } from "@/features/dashboard/SidebarTourContext";
 import { recordTourCompletedAction } from "@/features/activity/actions";
 import type { Keyword, DownloadsConnection } from "./types";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
+import type { KeywordSignals } from "@/libs/keyword-signals";
 import type { CompetitorApp } from "./ManageCompetitorsModal";
 
 
@@ -241,8 +242,10 @@ export default function KeywordResearchPage() {
         });
     fetch(`/api/keywords/list?${params}`)
       .then((r) => r.json())
-      .then(({ keywords: savedRaw, downloadsConnection: dc }: { keywords: SavedKeyword[]; downloadsConnection?: DownloadsConnection }) => {
+      .then(({ keywords: savedRaw, downloadsConnection: dc, signalsPending }: { keywords: SavedKeyword[]; downloadsConnection?: DownloadsConnection; signalsPending?: string[] }) => {
         setDownloadsConnection(dc);
+        // The server is filling in these keywords' signals after replying.
+        if (signalsPending?.length) loadSignals(signalsPending, [4_000, 10_000, 25_000]);
         if (!savedRaw?.length) return;
 
         // Distinct keyword rows can carry the same displayed term (e.g. a
@@ -283,6 +286,7 @@ export default function KeywordResearchPage() {
             loading: false,
             frozen: s.frozen,
             estimatedDownloads: s.estimatedDownloads,
+            signals: s.signals,
           }))
         );
 
@@ -392,6 +396,8 @@ export default function KeywordResearchPage() {
             : { ...k, loading: false };
         })
       );
+      // The check above just wrote these keywords' Beatable spots.
+      loadSignals(newKeywords);
     } catch {
       setKeywords((prev) =>
         prev.map((k) =>
@@ -407,6 +413,42 @@ export default function KeywordResearchPage() {
     // persisted, but not awaited by the caller, so it doesn't block the UI.
     await finishAddingKeywords(newKeywords, store, country);
     setPendingAdds((n) => n - 1);
+  }
+
+  // Beatable spots for keywords added this session (the list
+  // route covers the rest). Pro and up: below that the route returns
+  // nothing and the cells show the Pro lock anyway.
+  // retryDelays: wait and ask again for whichever terms are still missing
+  // (the list route's backfill finishing in the background).
+  function loadSignals(terms: string[], retryDelays: number[] = []) {
+    if (!workspaceId || !isPlanAtLeast(planSlug, "pro") || !terms.length) return;
+    // A retry that fires after switching apps must not touch the new app's rows.
+    const appKey = loadedAppId.current;
+    if (retryDelays.length) {
+      const [delay, ...rest] = retryDelays;
+      setTimeout(() => fetchSignals(terms, rest, appKey), delay);
+      return;
+    }
+    fetchSignals(terms, [], appKey);
+  }
+
+  function fetchSignals(terms: string[], retryDelays: number[], appKey: string | undefined) {
+    if (!workspaceId || loadedAppId.current !== appKey) return;
+    const params = new URLSearchParams({
+      workspaceId, store: activeApp?.store ?? "ios", country: (activeApp?.country ?? "us").toLowerCase(),
+      terms: terms.map(encodeURIComponent).join(","),
+      ...(activeApp?.store_id ? { storeId: String(activeApp.store_id) } : {}),
+    });
+    fetch(`/api/keywords/signals?${params}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((data: Record<string, KeywordSignals>) => {
+        if (loadedAppId.current !== appKey) return;
+        const found = new Set(Object.keys(data));
+        setKeywords((prev) => prev.map((k) => (found.has(k.keyword) ? { ...k, signals: data[k.keyword] } : k)));
+        const stillMissing = terms.filter((t) => !found.has(t));
+        if (stillMissing.length && retryDelays.length) loadSignals(stillMissing, retryDelays);
+      })
+      .catch(() => {});
   }
 
   async function finishAddingKeywords(newKeywords: string[], store: "ios" | "android", country: string) {
@@ -658,6 +700,9 @@ export default function KeywordResearchPage() {
         onCompetitorAdded={handleCompetitorAdded}
         onRowRefreshed={(term, row) => setKeywords((prev) =>
           prev.map((k) => k.keyword.toLowerCase() === term ? { ...k, ...row } : k)
+        )}
+        onSignalsRefreshed={(term, signals) => setKeywords((prev) =>
+          prev.map((k) => k.keyword.toLowerCase() === term ? { ...k, signals } : k)
         )}
         tourStep={tourStep}
         onAdvanceTour={advanceTour}

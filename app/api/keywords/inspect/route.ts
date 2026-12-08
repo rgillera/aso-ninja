@@ -3,11 +3,13 @@ import { createClient, isImpersonating } from "@/libs/supabase/server";
 import { trackServerEvent } from "@/libs/analytics/events";
 import { inspectorAllowedFor } from "@/features/aso/keywords/inspector/serverAccess";
 import { fetchIosCoreMetrics, fetchAndroidCoreMetrics } from "@/libs/keyword-core-metrics";
+import type { RawIosApp } from "@/libs/store/ios-search";
 import { estimateDailySearches } from "@/libs/keyword-impressions";
 import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
 import { recomputeOpportunity } from "@/libs/keyword-volume";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import type { AppSearchResult } from "@/app/api/keywords/search/route";
+import { readKeywordSignals, withoutApp, type KeywordSignals } from "@/libs/keyword-signals";
 
 const TOP_APPS_LIMIT = 20;
 
@@ -32,9 +34,13 @@ export type KeywordInspection = {
   // only), so the Inspector can show it beside the rank without waiting on
   // the relevancy route's top-10 scoring.
   trackedRelevancy?: number;
+  // Beatable spots + new top-10 entrants, written by this same check (see
+  // libs/keyword-signals.ts). Absent if the write failed.
+  signals?: KeywordSignals;
 };
 
-export type TrackedRowRefresh = { volume: number; diff: number; chance: number; rank: number | null; opportunity: number | null; results: number };
+// signals: this check's Beatable spots, so the table row updates too.
+export type TrackedRowRefresh = { volume: number; diff: number; chance: number; rank: number | null; opportunity: number | null; results: number; signals?: KeywordSignals };
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -47,7 +53,7 @@ type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 async function refreshTrackedRow(
   supabase: SupabaseClient, appId: string, term: string, store: string, country: string,
   volume: number, diff: number, names: string[], ids: (string | number | null | undefined)[]
-): Promise<{ row?: TrackedRowRefresh; relevancy?: number } | undefined> {
+): Promise<{ row?: TrackedRowRefresh; relevancy?: number; storeId?: string } | undefined> {
   const { data: row } = await supabase
     .from("keyword_metrics")
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,7 +68,7 @@ async function refreshTrackedRow(
 
   const { data: link } = await supabase
     .from("app_keywords").select("status").eq("app_id", appId).eq("keyword_id", r.keyword_id).maybeSingle();
-  if (link?.status === "frozen") return { relevancy };
+  if (link?.status === "frozen") return { relevancy, storeId: String(r.apps.store_id) };
 
   const rankIdx = findRankIdx(names, r.apps.name, ids, r.apps.store_id);
   const rank = store === "ios" && r.apps.ipad_only === true ? r.rank : rankIdx >= 0 ? rankIdx + 1 : null;
@@ -75,7 +81,7 @@ async function refreshTrackedRow(
     .update({ volume, diff, chance, rank, opportunity, results, updated_at: new Date().toISOString() })
     .eq("app_id", appId)
     .eq("keyword_id", r.keyword_id);
-  return { row: error ? undefined : { volume, diff, chance, rank, opportunity, results }, relevancy };
+  return { row: error ? undefined : { volume, diff, chance, rank, opportunity, results }, relevancy, storeId: String(r.apps.store_id) };
 }
 
 // Body of the 403 a below-Pro user gets.
@@ -160,6 +166,8 @@ export async function GET(request: NextRequest) {
       ).catch(() => undefined)
     : undefined;
 
+  const signals = (await readKeywordSignals(supabase, [term], store, country).catch(() => null))?.get(term.toLowerCase());
+
   return NextResponse.json({
     term,
     store,
@@ -169,12 +177,13 @@ export async function GET(request: NextRequest) {
     results: core.results,
     estDailySearches: Math.round(estimateDailySearches(core.volume)),
     topApps: store === "ios"
-      ? (core.apps as { trackId: number; trackName: string; userRatingCount: number; artworkUrl: string }[])
+      ? (core.apps as RawIosApp[])
           .slice(0, TOP_APPS_LIMIT)
           .map((a, i) => ({
             position: i + 1, trackId: a.trackId, name: a.trackName, subtitle: "", developer: "",
-            icon: a.artworkUrl, rating: 0, ratingCount: a.userRatingCount, price: "",
+            icon: a.artworkUrl, rating: a.averageUserRating ?? 0, ratingCount: a.userRatingCount, price: "",
             inAppPurchases: false, screenshotUrls: [],
+            updatedAt: a.currentVersionReleaseDate ? Date.parse(a.currentVersionReleaseDate) || undefined : undefined,
           }))
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       : (core.apps as any[]).slice(0, TOP_APPS_LIMIT).map((a, i) => ({
@@ -186,7 +195,8 @@ export async function GET(request: NextRequest) {
           price: a.free ? "Free" : typeof a.price === "number" ? `$${a.price.toFixed(2)}` : "",
           inAppPurchases: false, screenshotUrls: [],
         })),
-    tracked: refreshed?.row,
+    tracked: refreshed?.row ? { ...refreshed.row, ...(signals ? { signals: withoutApp(signals, refreshed.storeId) } : {}) } : undefined,
     trackedRelevancy: refreshed?.relevancy,
+    signals,
   } satisfies KeywordInspection);
 }

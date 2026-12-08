@@ -574,6 +574,11 @@ export async function getCachedIosSearch(
     .eq("recorded_on", today)
     .not("raw_apps", "is", null)
     .maybeSingle();
-  return (data?.raw_apps as RawIosApp[] | null) ?? null;
+  const apps = (data?.raw_apps as RawIosApp[] | null) ?? null;
+  // Saved before raw_apps kept stars and update dates (Beatable spots, see
+  // libs/keyword-signals.ts): search again rather than score from a result
+  // set that can't show them. Only today's older rows hit this.
+  if (apps?.length && !("averageUserRating" in apps[0])) return null;
+  return apps;
 }
 

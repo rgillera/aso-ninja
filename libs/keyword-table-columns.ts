@@ -14,3 +14,21 @@ export function getVisibleColumns(): Set<string> | null {
 export function saveVisibleColumns(cols: Set<string>): void {
   try { localStorage.setItem(KEY, JSON.stringify([...cols])); } catch {}
 }
+
+// Every column key the table knew of when the selection was last restored,
+// so a column added later can be shown once by default instead of staying
+// hidden behind an older saved selection. null = never recorded.
+const SEEN_KEY = "keyword-table-columns-seen";
+
+export function getSeenColumns(): Set<string> | null {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    return raw ? new Set<string>(JSON.parse(raw) as string[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSeenColumns(keys: string[]): void {
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(keys)); } catch {}
+}

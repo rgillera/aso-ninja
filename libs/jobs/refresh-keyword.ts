@@ -9,13 +9,15 @@ import { getWebPushClient } from "@/libs/webpush";
 import { searchIosLive } from "@/libs/store/ios-search";
 import { persistIpadRank } from "@/libs/store/ipad-rank";
 import { playLang } from "@/libs/store/play-language";
+import { writeKeywordSignals, signalAppsFromIos, signalAppsFromAndroid } from "@/libs/keyword-signals";
+import type { RawIosApp } from "@/libs/store/ios-search";
 
 // One tracked keyword's daily refresh (rank + volume + diff for every app
 // tracking it), shared by the Vercel cron (app/api/cron/refresh-keywords) and
 // the store worker (worker/). No Next.js imports anywhere in this file's
 // import graph: the worker bundles it with esbuild and runs it on plain Node.
 
-type RawApp = { trackId: number; trackName: string; userRatingCount: number; artworkUrl: string };
+type RawApp = RawIosApp;
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 // One entry per keyword whose rank moved enough to be worth a push — fed to
@@ -301,6 +303,8 @@ export async function refreshKeyword(
         trackName: a.trackName ?? "",
         userRatingCount: a.userRatingCount ?? 0,
         artworkUrl: a.artworkUrl512 ?? a.artworkUrl100 ?? "",
+        averageUserRating: typeof a.averageUserRating === "number" ? a.averageUserRating : null,
+        currentVersionReleaseDate: a.currentVersionReleaseDate ?? null,
       }));
 
       const { volume: ratingVolume, diff } = computeIosVolumeAndDiff(apps, term);
@@ -323,6 +327,9 @@ export async function refreshKeyword(
           { onConflict: "keyword,store,country,recorded_on,app_id" }
         );
       }
+
+      // Beatable spots, from this search (and the rank history just written).
+      await writeKeywordSignals(supabase, { term, store: "ios", country, top: signalAppsFromIos(apps) });
 
       // No results means no top-5 ratings to score diff from.
       await refreshKeywordMetrics(supabase, term, "ios", country, volume, apps.length ? diff : null, apps.map((a) => a.trackName), apps.map((a) => a.trackId), changes);
@@ -349,17 +356,18 @@ export async function refreshKeyword(
       // A failed detail lookup (transient error, rate limit) isn't the same
       // signal as "0 ratings" — null so it's excluded from the average instead
       // of dragging diff down for reasons unrelated to actual competition.
-      const top5RatingCounts = await Promise.all(
+      // The same lookup also gives the update date, for Beatable spots.
+      const top5Details = await Promise.all(
         top5.map(async (r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
           try {
             const full: any = await api.app({ appId: r.appId, country: country.toLowerCase(), lang: playLang(country) }); // eslint-disable-line @typescript-eslint/no-explicit-any
-            return full?.ratings ?? full?.reviews ?? 0;
+            return { ratings: (full?.ratings ?? full?.reviews ?? 0) as number, updated: typeof full?.updated === "number" ? full.updated as number : null };
           } catch {
             return null;
           }
         })
       );
-      const resolvedRatingCounts = top5RatingCounts.filter((n): n is number => n !== null);
+      const resolvedRatingCounts = top5Details.filter((d) => d !== null).map((d) => d!.ratings);
       const avgRatings = resolvedRatingCounts.length > 0
         ? resolvedRatingCounts.reduce((s: number, n: number) => s + n, 0) / resolvedRatingCounts.length
         : 0;
@@ -380,6 +388,8 @@ export async function refreshKeyword(
           { onConflict: "keyword,store,country,recorded_on,app_id" }
         );
       }
+
+      await writeKeywordSignals(supabase, { term, store: "android", country: country.toLowerCase(), top: signalAppsFromAndroid(apps, top5Details) });
 
       // Every top-5 detail lookup failing leaves diff scored from 0 ratings,
       // which says nothing about competition: keep the stored diff then.

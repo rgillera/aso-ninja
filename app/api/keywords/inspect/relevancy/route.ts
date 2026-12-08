@@ -7,6 +7,7 @@ import { scoreAppsRelevancyBatch, type BatchApp } from "@/libs/keyword-relevancy
 import { inspectorPlanFor } from "@/features/aso/keywords/inspector/serverAccess";
 import { canUseInspectorRelevancy, RELEVANCY_APPS_LIMIT } from "@/features/aso/keywords/inspector/limits";
 import type { InspectorLocked } from "@/app/api/keywords/inspect/route";
+import { applyAppRelevancy, withoutApp, type KeywordSignals } from "@/libs/keyword-signals";
 
 export type InspectorRelevancy = {
   // Keyed by store id: App Store track id, or Google Play package name.
@@ -15,6 +16,9 @@ export type InspectorRelevancy = {
   // The active app's score (yourId), wherever it ranks: from scores when
   // it's in the top 10, else scored on its own. Missing = no score.
   yours?: number;
+  // Beatable spots recounted with these scores ("off-target" included), so
+  // Keyword Research's row matches the Inspector's card. Your own app left out.
+  signals?: KeywordSignals;
 };
 
 // One LLM call and one embedding call per keyword, storefront and result
@@ -153,5 +157,13 @@ export async function POST(request: NextRequest) {
     after(() => trackServerEvent(user.id, "Inspector Relevancy Loaded", { store, country, apps: Object.keys(scores).length }));
   }
 
-  return NextResponse.json({ scores, ...(yours !== undefined ? { yours } : {}) } satisfies InspectorRelevancy);
+  // Only the batch scores: they're about the keyword, while `tracked` is one
+  // workspace's own stored score for its app.
+  const signals = await applyAppRelevancy(supabase, { term, store, country, scores: batch }).catch(() => null);
+
+  return NextResponse.json({
+    scores,
+    ...(yours !== undefined ? { yours } : {}),
+    ...(signals ? { signals: withoutApp(signals, yourId) } : {}),
+  } satisfies InspectorRelevancy);
 }

@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 // Styled hover popup around arbitrary content. Used instead of a native
 // `title` because that one shows late, looks plain, and gives no hint that
 // there's anything to hover. Newlines in a string `text` are kept.
-export function HoverTooltip({ text, children, className = "" }: { text: ReactNode; children: ReactNode; className?: string }) {
+export function HoverTooltip({ text, children, className = "", wide = false }: { text: ReactNode; children: ReactNode; className?: string; wide?: boolean }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   return (
     <span
@@ -21,7 +21,7 @@ export function HoverTooltip({ text, children, className = "" }: { text: ReactNo
       {pos && createPortal(
         <div
           style={{ position: "fixed", left: pos.x, top: pos.y - 8, transform: "translate(-50%, -100%)", zIndex: 99999 }}
-          className="w-52 rounded-lg bg-[#0a0a0c] light:bg-gray-50 px-3 py-2.5 text-xs text-gray-300 light:text-gray-700 leading-relaxed whitespace-pre-line shadow-2xl pointer-events-none"
+          className={`${wide ? "w-72" : "w-52"} rounded-lg bg-[#0a0a0c] light:bg-gray-50 px-3 py-2.5 text-xs text-gray-300 light:text-gray-700 leading-relaxed whitespace-pre-line shadow-2xl pointer-events-none`}
         >
           {text}
         </div>,

@@ -1,3 +1,5 @@
+import type { KeywordSignals } from "@/libs/keyword-signals";
+
 export type Keyword = {
   keyword: string;
   volume: number;
@@ -17,6 +19,9 @@ export type Keyword = {
   // undefined when the app isn't connected or hasn't synced yet — see
   // DownloadsConnection in KeywordTable.tsx for which state applies.
   estimatedDownloads?: number | null;
+  // Beatable spots (libs/keyword-signals.ts). Pro and up; null
+  // until the term's first check with signals, undefined while loading.
+  signals?: KeywordSignals | null;
 };
 
 // bundleHasCredential: true when this app's bundle already has App Store

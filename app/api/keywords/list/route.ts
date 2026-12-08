@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@/libs/supabase/server";
 import { computeShares } from "@/libs/keyword-downloads-apportionment";
 import { getWorkspacePlanState } from "@/features/subscription/actions";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
+import { readKeywordSignals, backfillKeywordSignals, type KeywordSignals } from "@/libs/keyword-signals";
 
 export type SavedKeyword = {
   term: string;
@@ -31,7 +32,13 @@ export type SavedKeyword = {
   // supabase/migrations/20260713000001_plan_limit_reconciliation.sql.
   // Rank/volume stop refreshing while frozen, but past data is kept.
   frozen: boolean;
+  // Beatable spots (libs/keyword-signals.ts). Pro and up, same as
+  // Est. Downloads; null below Pro or before the term's first check.
+  signals: KeywordSignals | null;
 };
+
+// Room for the one-time signals backfill that runs after the response.
+export const maxDuration = 60;
 
 // GET /api/keywords/list?appId=...
 // or, for an app previewed but not yet formally tracked (no internal id yet):
@@ -115,7 +122,7 @@ export async function GET(request: NextRequest) {
       .order("recorded_on", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    supabase.from("apps").select("workspace_id, store, bundle_id").eq("id", appId).maybeSingle(),
+    supabase.from("apps").select("workspace_id, store, bundle_id, country, store_id").eq("id", appId).maybeSingle(),
   ]);
 
   if (akResult.error) return NextResponse.json({ keywords: [] }, { status: 500 });
@@ -167,6 +174,7 @@ export async function GET(request: NextRequest) {
         // app (see the count_keywords_per_app migration).
         frozen:           row.status === "frozen",
         estimatedDownloads: null, // filled in below once the full set's weights are known
+        signals: null, // filled in below for Pro and up
       } satisfies SavedKeyword;
     })
     .filter(Boolean) as SavedKeyword[];
@@ -183,6 +191,24 @@ export async function GET(request: NextRequest) {
   // and why. Computed on the fly rather than cached — the inputs are
   // already loaded above and the arithmetic is O(n) over rows already in
   // hand, so there's nothing worth persisting.
+  let signalsPending: string[] | undefined;
+  if (hasDownloadsAccess && appResult.data && keywords.length) {
+    const store = appResult.data.store === "android" ? "android" : "ios";
+    const country = appResult.data.country ?? "us";
+    const signals = await readKeywordSignals(supabase, keywords.map((k) => k.term), store, country, appResult.data.store_id);
+    for (const k of keywords) k.signals = signals.get(k.term.toLowerCase().trim()) ?? null;
+    // Keywords tracked before signals existed: fill them in once from stored
+    // history (plus batched App Store lookups for older result rows), after
+    // the response so the page isn't held up. The client fetches them again
+    // when signalsPending is set. Capped per load; any left over are picked
+    // up on the next load or at their next check.
+    const missing = keywords.filter((k) => !k.frozen && !k.signals).map((k) => k.term).slice(0, 150);
+    if (missing.length) {
+      signalsPending = missing;
+      after(() => backfillKeywordSignals(supabase, missing, store, country).catch(() => {}));
+    }
+  }
+
   const latestTotal = downloadsResult.data?.downloads ?? null;
   if (hasDownloadsAccess && latestTotal !== null) {
     const shares = computeShares(keywords);
@@ -226,5 +252,5 @@ export async function GET(request: NextRequest) {
   const asOf = hasDownloadsAccess ? downloadsResult.data?.recorded_on ?? null : null;
   const downloadsConnection = { connected, pending, bundleHasCredential, syncError, asOf };
 
-  return NextResponse.json({ keywords, downloadsConnection });
+  return NextResponse.json({ keywords, downloadsConnection, ...(signalsPending ? { signalsPending } : {}) });
 }
