@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RawIosApp } from "@/libs/store/ios-search";
 import { appleFetch } from "@/libs/store/apple-search";
+import { playLang } from "@/libs/store/play-language";
 
 // Beatable spots, stored per (term, store, country) in keyword_signals (see
 // supabase/migrations/20261208000001_keyword_signals.sql), refreshed on every
@@ -302,11 +303,12 @@ export function signalAppsFromAndroid(
 
 // ── Backfill ─────────────────────────────────────────────────────────────
 // Signals for tracked keywords that have none yet (tracked before signals
-// existed, and not re-checked since), built from stored data only: no store
-// requests: the latest iOS raw_apps kept for the last 7 days. Rows saved before
-// raw_apps carried stars/update dates only get the ratings rule, so they may
-// undercount until the keyword's next real check rewrites them. Android
-// stores no result details, so its Beatable stays empty until then.
+// existed, and not re-checked since), without a new store search:
+// - iOS: the latest raw_apps kept for the last 7 days, plus batched id
+//   lookups for stars/update dates on rows saved before raw_apps had them.
+// - Android: no result details are stored, so the top 10 comes from the
+//   latest rank check (last 14 days) plus a Google Play lookup per app.
+// A keyword with neither gets an empty row ("–") until its next real check.
 const BACKFILL_CONCURRENCY = 8;
 
 export async function backfillKeywordSignals(
@@ -345,6 +347,39 @@ export async function backfillKeywordSignals(
     for (const [term, apps] of rawByTerm) {
       topByTerm.set(term, signalAppsFromIos(apps.map((a) => details.has(a.trackId) ? { ...a, ...details.get(a.trackId) } : a)));
     }
+  } else {
+    // Android keeps no result details, only rank rows: take each term's
+    // latest top 10 from keyword_rankings_history and look the apps up.
+    const rowsByTerm = new Map<string, { app_id: string; app_name: string; app_icon: string; position: number }[]>();
+    for (let i = 0; i < norm.length; i += 50) {
+      const { data } = await supabase.from("keyword_rankings_history")
+        .select("keyword, recorded_on, position, app_id, app_name, app_icon")
+        .eq("store", "android").eq("country", normCountry)
+        .in("keyword", norm.slice(i, i + 50))
+        .gte("recorded_on", isoDay(Date.now() - 14 * DAY_MS))
+        .lte("position", BEATABLE_RANGE)
+        .order("recorded_on", { ascending: false })
+        .order("position", { ascending: true });
+      const latestDay = new Map<string, string>();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      for (const r of (data ?? []) as any[]) {
+        if (!latestDay.has(r.keyword)) latestDay.set(r.keyword, r.recorded_on);
+        if (latestDay.get(r.keyword) !== r.recorded_on || r.position === null) continue;
+        const list = rowsByTerm.get(r.keyword) ?? [];
+        list.push(r);
+        rowsByTerm.set(r.keyword, list);
+      }
+    }
+    const details = await lookupAndroidDetails([...new Set([...rowsByTerm.values()].flat().map((r) => r.app_id))], normCountry);
+    for (const [term, rows] of rowsByTerm) {
+      topByTerm.set(term, rows.map((r) => {
+        const d = details.get(r.app_id);
+        return {
+          position: r.position, id: r.app_id, name: r.app_name, icon: r.app_icon,
+          ratingCount: d?.ratings ?? null, stars: d?.stars ?? null, updatedAt: d?.updated ?? null,
+        };
+      }));
+    }
   }
 
   for (let i = 0; i < norm.length; i += BACKFILL_CONCURRENCY) {
@@ -375,6 +410,33 @@ async function lookupIosDetails(ids: number[], country: string) {
         }
       } catch {
         // leave these without details
+      }
+    }));
+  }
+  return out;
+}
+
+// Ratings, stars and last update for Google Play apps, a few lookups at a
+// time; each app once, however many keywords it ranks for. A failed lookup
+// leaves that app's rules unknown (skipped), never 0.
+const ANDROID_LOOKUP_MAX = 300;
+async function lookupAndroidDetails(appIds: string[], country: string) {
+  const out = new Map<string, { ratings: number | null; stars: number | null; updated: number | null }>();
+  if (!appIds.length) return out;
+  const gplay = await import("google-play-scraper");
+  const api = (gplay.default ?? gplay) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const ids = appIds.slice(0, ANDROID_LOOKUP_MAX);
+  for (let i = 0; i < ids.length; i += 8) {
+    await Promise.all(ids.slice(i, i + 8).map(async (appId) => {
+      try {
+        const full: any = await api.app({ appId, country, lang: playLang(country) }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        out.set(appId, {
+          ratings: typeof full?.ratings === "number" ? full.ratings : null,
+          stars: typeof full?.score === "number" && full.score > 0 ? full.score : null,
+          updated: typeof full?.updated === "number" ? full.updated : null,
+        });
+      } catch {
+        // unknown for this app
       }
     }));
   }
