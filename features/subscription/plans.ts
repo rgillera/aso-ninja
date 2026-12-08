@@ -82,7 +82,7 @@ export const PLANS: Plan[] = [
     name: "Pro+",
     priceMonthlyCents: 14900,
     priceYearlyCents: 149000,
-    description: "For teams scaling across markets and studios running multiple app portfolios.",
+    description: "For teams going multi-market and studios with multiple app portfolios.",
     badge: null,
     features: [
       "Everything in Pro, plus:",
