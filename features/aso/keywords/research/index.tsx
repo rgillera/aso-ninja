@@ -245,7 +245,9 @@ export default function KeywordResearchPage() {
       .then(({ keywords: savedRaw, downloadsConnection: dc, signalsPending }: { keywords: SavedKeyword[]; downloadsConnection?: DownloadsConnection; signalsPending?: string[] }) => {
         setDownloadsConnection(dc);
         // The server is filling in these keywords' signals after replying.
-        if (signalsPending?.length) loadSignals(signalsPending, [4_000, 10_000, 25_000]);
+        // The backfill usually takes ~1s, so the first retry comes quickly.
+        if (signalsPending?.length) loadSignals(signalsPending, [1_500, 3_000, 6_000, 12_000, 25_000], true);
+        const pending = new Set(signalsPending ?? []);
         if (!savedRaw?.length) return;
 
         // Distinct keyword rows can carry the same displayed term (e.g. a
@@ -286,7 +288,8 @@ export default function KeywordResearchPage() {
             loading: false,
             frozen: s.frozen,
             estimatedDownloads: s.estimatedDownloads,
-            signals: s.signals,
+            signals: pending.has(s.term) ? undefined : s.signals,
+            signalsPending: pending.has(s.term),
           }))
         );
 
@@ -420,19 +423,21 @@ export default function KeywordResearchPage() {
   // nothing and the cells show the Pro lock anyway.
   // retryDelays: wait and ask again for whichever terms are still missing
   // (the list route's backfill finishing in the background).
-  function loadSignals(terms: string[], retryDelays: number[] = []) {
+  // fromBackfill: this is the first-load poll, the only caller that settles
+  // a still-pending row as "no signals"; any other refetch leaves it to the poll.
+  function loadSignals(terms: string[], retryDelays: number[] = [], fromBackfill = false) {
     if (!workspaceId || !isPlanAtLeast(planSlug, "pro") || !terms.length) return;
     // A retry that fires after switching apps must not touch the new app's rows.
     const appKey = loadedAppId.current;
     if (retryDelays.length) {
       const [delay, ...rest] = retryDelays;
-      setTimeout(() => fetchSignals(terms, rest, appKey), delay);
+      setTimeout(() => fetchSignals(terms, rest, appKey, fromBackfill), delay);
       return;
     }
-    fetchSignals(terms, [], appKey);
+    fetchSignals(terms, [], appKey, fromBackfill);
   }
 
-  function fetchSignals(terms: string[], retryDelays: number[], appKey: string | undefined) {
+  function fetchSignals(terms: string[], retryDelays: number[], appKey: string | undefined, fromBackfill: boolean) {
     if (!workspaceId || loadedAppId.current !== appKey) return;
     const params = new URLSearchParams({
       workspaceId, store: activeApp?.store ?? "ios", country: (activeApp?.country ?? "us").toLowerCase(),
@@ -444,11 +449,22 @@ export default function KeywordResearchPage() {
       .then((data: Record<string, KeywordSignals>) => {
         if (loadedAppId.current !== appKey) return;
         const found = new Set(Object.keys(data));
-        setKeywords((prev) => prev.map((k) => (found.has(k.keyword) ? { ...k, signals: data[k.keyword] } : k)));
         const stillMissing = terms.filter((t) => !found.has(t));
-        if (stillMissing.length && retryDelays.length) loadSignals(stillMissing, retryDelays);
+        const retrying = stillMissing.length > 0 && retryDelays.length > 0;
+        // Out of retries: settle what's still missing as "no signals yet" (–)
+        // instead of leaving its loading clock up.
+        const done = new Set(retrying ? [...found] : terms);
+        setKeywords((prev) => prev.map((k) => (done.has(k.keyword) && (found.has(k.keyword) || fromBackfill || !k.signalsPending)
+          ? { ...k, signals: data[k.keyword] ?? null, signalsPending: false }
+          : k)));
+        if (retrying) loadSignals(stillMissing, retryDelays, fromBackfill);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (loadedAppId.current !== appKey) return;
+        const wanted = new Set(terms);
+        if (!fromBackfill) return;
+        setKeywords((prev) => prev.map((k) => (wanted.has(k.keyword) && k.signalsPending ? { ...k, signals: null, signalsPending: false } : k)));
+      });
   }
 
   async function finishAddingKeywords(newKeywords: string[], store: "ios" | "android", country: string) {
@@ -477,6 +493,8 @@ export default function KeywordResearchPage() {
             : k;
         })
       );
+      // A fresh check moves rank and rewrites the stored top 10 together.
+      loadSignals(newKeywords.filter((t) => data[t]));
 
       // Persist keywords + freshly computed metrics to Supabase
       if (workspaceId) {
@@ -565,6 +583,8 @@ export default function KeywordResearchPage() {
               : k;
           })
         );
+        // Same as after adding: a re-check moves rank and the top 10 together.
+        loadSignals(batch.filter((t) => data[t]));
 
         // Persist so the next load doesn't need to recompute these again.
         if (workspaceId) {

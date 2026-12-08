@@ -22,6 +22,9 @@ export type Keyword = {
   // Beatable spots (libs/keyword-signals.ts). Pro and up; null
   // until the term's first check with signals, undefined while loading.
   signals?: KeywordSignals | null;
+  // The server is still filling in this keyword's signals (first load after
+  // signals existed); the cell shows a loading clock until they arrive.
+  signalsPending?: boolean;
 };
 
 // bundleHasCredential: true when this app's bundle already has App Store

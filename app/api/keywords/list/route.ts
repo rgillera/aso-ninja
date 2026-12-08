@@ -199,9 +199,10 @@ export async function GET(request: NextRequest) {
     for (const k of keywords) k.signals = signals.get(k.term.toLowerCase().trim()) ?? null;
     // Keywords tracked before signals existed: fill them in once from stored
     // history (plus batched App Store lookups for older result rows), after
-    // the response so the page isn't held up. The client fetches them again
-    // when signalsPending is set. Capped per load; any left over are picked
-    // up on the next load or at their next check.
+    // the response so the list itself is never held up. Those rows show a
+    // loading clock and the client fetches them again (signalsPending).
+    // Capped per load; any left over are picked up on the next load or at
+    // their next check.
     const missing = keywords.filter((k) => !k.frozen && !k.signals).map((k) => k.term).slice(0, 150);
     if (missing.length) {
       signalsPending = missing;
