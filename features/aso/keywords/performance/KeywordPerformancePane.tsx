@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChartBarIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
+import { ChartBarIcon, ArrowTopRightOnSquareIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import type { ActiveApp } from "@/features/dashboard/ActiveAppContext";
 import type { Keyword, DownloadsConnection } from "@/features/aso/keywords/research/types";
 import { RankHistoryPanel } from "./RankHistoryPanel";
@@ -16,6 +16,7 @@ import type { CompetitorApp } from "@/features/aso/keywords/research/ManageCompe
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
 import { FeatureLocked } from "@/features/subscription/FeatureLocked";
+import { RankChangeSection } from "./RankChangeSection";
 
 const DOWNLOADS_FORMATTER = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -133,6 +134,28 @@ export function KeywordPerformancePane({
         ]}
       />
 
+      {/* Right under today's numbers: when a rank moved, what happened
+          around it. Pro, like the Timeline and Inspector data it reads. */}
+      {app.id && isPlanAtLeast(planSlug, "pro") && (
+        <RankChangeSection key={`change-${row.keyword}`} appId={app.id} term={row.keyword} />
+      )}
+      {/* Basic: a one-line teaser. Free gets it as a line in the history
+          lock card below instead of a second lock. */}
+      {!historyLocked && !isPlanAtLeast(planSlug, "pro") && (
+        <Link
+          href="/dashboard/subscription"
+          className="flex items-center justify-between gap-3 rounded-2xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm p-4 hover:ring-white/[0.12] light:hover:ring-gray-950/[0.15] transition"
+        >
+          <div className="min-w-0">
+            <h3 className="text-xs font-medium text-gray-500">What changed</h3>
+            <p className="mt-0.5 text-xs text-gray-400 light:text-gray-600">See why this rank moved: metadata changes, who passed you, store-wide drops.</p>
+          </div>
+          <span className="flex shrink-0 items-center gap-1 rounded-lg bg-violet-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-violet-400 light:text-violet-700">
+            <LockClosedIcon className="size-3" /> Pro
+          </span>
+        </Link>
+      )}
+
       {historyLocked && (
         // FeatureLocked's own page margins don't apply inside the pane.
         <div className="[&>div]:mx-0 [&>div]:mt-0">
@@ -145,6 +168,7 @@ export function KeywordPerformancePane({
               "Search visibility: est. impressions/day from this keyword",
               "Volume history: how search demand is trending",
               "Rank history: where your app ranked each week",
+              "What changed: why your rank moved, with the evidence",
             ]}
           />
         </div>

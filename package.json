@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "stripe:listen": "bash scripts/stripe-listen.sh",
+    "dev:stripe": "bash scripts/stripe-listen.sh --with-dev",
     "worker:build": "node worker/build.mjs",
     "worker:dev": "node worker/build.mjs && node --env-file=.env.local worker/dist/worker.cjs"
   },
