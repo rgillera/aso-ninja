@@ -1,4 +1,4 @@
-import type { KeywordSignals } from "@/libs/keyword-signals";
+import type { KeywordSignals } from "@/libs/keyword-beatable";
 
 export type Keyword = {
   keyword: string;
@@ -19,7 +19,7 @@ export type Keyword = {
   // undefined when the app isn't connected or hasn't synced yet — see
   // DownloadsConnection in KeywordTable.tsx for which state applies.
   estimatedDownloads?: number | null;
-  // Beatable spots (libs/keyword-signals.ts). Pro and up; null
+  // Beatable spots (libs/keyword-beatable.ts). Pro and up; null
   // until the term's first check with signals, undefined while loading.
   signals?: KeywordSignals | null;
   // The server is still filling in this keyword's signals (first load after

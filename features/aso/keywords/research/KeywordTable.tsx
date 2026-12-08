@@ -38,7 +38,7 @@ import type { Keyword, DownloadsConnection } from "./types";
 import { unrankedLabel } from "@/features/aso/keywords/performance/types";
 import { isRestrictedSearch, RESTRICTED_SEARCH_HINT } from "@/libs/keyword-restricted";
 import { BeatableCell } from "@/features/aso/keywords/KeywordSignals";
-import { beatableAbove } from "@/libs/keyword-signals";
+import { beatableAbove } from "@/libs/keyword-beatable";
 
 // Hard plan-tier lock: Est. Downloads, Potential Impressions, and (on Free,
 // which has no scoring pool) Relevancy & Opportunity all need Pro — same emerald/violet tier coloring as nameColor() in

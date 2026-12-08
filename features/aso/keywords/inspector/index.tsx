@@ -45,7 +45,7 @@ import type { CompetitorApp } from "@/features/aso/keywords/research/ManageCompe
 import { formatDownloads, formatRevenue } from "@/libs/store/estimateFormat";
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import { AppHeader } from "@/features/aso/AppHeader";
-import { BEATABLE_RANGE, WEAK_RATING_COUNT, WEAK_STARS, OFF_TARGET_RELEVANCY, BRAND_RELEVANCY, beatableReasons, relevancyReason, type KeywordSignals } from "@/libs/keyword-signals";
+import { BEATABLE_RANGE, WEAK_RATING_COUNT, WEAK_STARS, OFF_TARGET_RELEVANCY, BRAND_RELEVANCY, beatableReasons, relevancyReason, type KeywordSignals } from "@/libs/keyword-beatable";
 import { newEntrantsLine } from "@/features/aso/keywords/KeywordSignals";
 
 type Store = "ios" | "android";
@@ -70,10 +70,10 @@ const NUMBER_FORMATTER = new Intl.NumberFormat("en-US");
 
 // "Beatable spots": a top-10 app this thin is one an ordinary app can
 // realistically displace, even when Difficulty (top-5 average) looks high.
-// The rules live in libs/keyword-signals.ts, shared with Keyword Research's
+// The rules live in libs/keyword-beatable.ts, shared with Keyword Research's
 // Beatable column, so both count the same apps.
 const WEAK_SPOT_RANGE = BEATABLE_RANGE;
-// WEAK_RELEVANCY / BRAND_RELEVANCY: see libs/keyword-signals.ts, where the
+// WEAK_RELEVANCY / BRAND_RELEVANCY: see libs/keyword-beatable.ts, where the
 // table's count applies the same relevancy rule once these scores are stored.
 
 type WeakSpot = { app: AppSearchResult; reasons: string[] };

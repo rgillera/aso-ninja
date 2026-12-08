@@ -22,7 +22,7 @@ import { useSidebarTour } from "@/features/dashboard/SidebarTourContext";
 import { recordTourCompletedAction } from "@/features/activity/actions";
 import type { Keyword, DownloadsConnection } from "./types";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
-import type { KeywordSignals } from "@/libs/keyword-signals";
+import type { KeywordSignals } from "@/libs/keyword-beatable";
 import type { CompetitorApp } from "./ManageCompetitorsModal";
 
 

@@ -1,8 +1,8 @@
 import { HoverTooltip } from "@/features/aso/keywords/ColumnTooltip";
-import { BEATABLE_RANGE, beatableAbove, type KeywordSignals } from "@/libs/keyword-signals";
+import { BEATABLE_RANGE, beatableAbove, type KeywordSignals } from "@/libs/keyword-beatable";
 
 // Beatable spots cell (Keyword Research table) and the new-entrants line
-// (also in the Inspector). See libs/keyword-signals.ts for how they are computed.
+// (also in the Inspector). See libs/keyword-beatable.ts for the rules.
 
 export function newEntrantsLine(n: number | null | undefined): string | null {
   if (!n) return null;
