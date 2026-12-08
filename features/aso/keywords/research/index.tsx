@@ -404,7 +404,7 @@ export default function KeywordResearchPage() {
     } catch {
       setKeywords((prev) =>
         prev.map((k) =>
-          k.loading && newKeywords.includes(k.keyword) ? { ...k, loading: false } : k
+          k.loading && newKeywords.includes(k.keyword) ? { ...k, loading: false, signals: k.signals ?? null } : k
         )
       );
       setPendingAdds((n) => n - 1);
@@ -426,7 +426,13 @@ export default function KeywordResearchPage() {
   // fromBackfill: this is the first-load poll, the only caller that settles
   // a still-pending row as "no signals"; any other refetch leaves it to the poll.
   function loadSignals(terms: string[], retryDelays: number[] = [], fromBackfill = false) {
-    if (!workspaceId || !isPlanAtLeast(planSlug, "pro") || !terms.length) return;
+    if (!terms.length) return;
+    if (!workspaceId || !isPlanAtLeast(planSlug, "pro")) {
+      // Nothing will arrive: settle the cells instead of leaving a clock.
+      const wanted = new Set(terms);
+      setKeywords((prev) => prev.map((k) => (wanted.has(k.keyword) && k.signals === undefined ? { ...k, signals: null, signalsPending: false } : k)));
+      return;
+    }
     // A retry that fires after switching apps must not touch the new app's rows.
     const appKey = loadedAppId.current;
     if (retryDelays.length) {

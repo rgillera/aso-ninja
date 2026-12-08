@@ -698,7 +698,7 @@ export function KeywordTable({
       case "beatable": return (
         downloadsLocked
           ? <LockedCell plan="Pro" title="Beatable Spots requires the Pro plan" />
-          : row.signals === undefined && (row.loading || row.signalsPending)
+          : row.signals === undefined
           ? <ClockIcon className="size-4 text-gray-600 light:text-gray-400 animate-pulse" />
           : <BeatableCell signals={row.signals} rank={row.rank} />
       );

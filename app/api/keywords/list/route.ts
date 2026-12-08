@@ -203,9 +203,16 @@ export async function GET(request: NextRequest) {
     // loading clock and the client fetches them again (signalsPending).
     // Capped per load; any left over are picked up on the next load or at
     // their next check.
-    const missing = keywords.filter((k) => !k.frozen && !k.signals).map((k) => k.term).slice(0, 150);
+    // Android rows left empty (no rank data at the time) are retried too:
+    // the backfill can search Google Play for them now.
+    const missing = keywords
+      .filter((k) => !k.frozen && (!k.signals || (store === "android" && k.signals.beatableChecked === 0)))
+      .map((k) => k.term)
+      .slice(0, 150);
     if (missing.length) {
       signalsPending = missing;
+      const pendingSet = new Set(missing);
+      for (const k of keywords) if (pendingSet.has(k.term)) k.signals = null;
       after(() => backfillKeywordSignals(supabase, missing, store, country).catch(() => {}));
     }
   }

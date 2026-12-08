@@ -196,7 +196,8 @@ export function signalAppsFromAndroid(
 // - iOS: the latest raw_apps kept for the last 7 days, plus batched id
 //   lookups for stars/update dates on rows saved before raw_apps had them.
 // - Android: no result details are stored, so the top 10 comes from the
-//   latest rank check (last 14 days) plus a Google Play lookup per app.
+//   latest rank check (last 14 days), or a fresh Google Play search when
+//   there's none, plus a Google Play lookup per app.
 // A keyword with neither gets an empty row ("–") until its next real check.
 const BACKFILL_CONCURRENCY = 8;
 
@@ -259,6 +260,27 @@ export async function backfillKeywordSignals(
         rowsByTerm.set(r.keyword, list);
       }
     }
+    // No recent rank check: search Google Play now (no per-IP limit there,
+    // unlike Apple's) so the keyword doesn't sit empty until its refresh.
+    const unsearched = norm.filter((t) => !rowsByTerm.has(t)).slice(0, ANDROID_SEARCH_MAX);
+    if (unsearched.length) {
+      const gplay = await import("google-play-scraper");
+      const api = (gplay.default ?? gplay) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      for (let i = 0; i < unsearched.length; i += 4) {
+        await Promise.all(unsearched.slice(i, i + 4).map(async (term) => {
+          try {
+            const apps: any[] = await api.search({ term, country: normCountry, lang: playLang(normCountry), num: BEATABLE_RANGE }); // eslint-disable-line @typescript-eslint/no-explicit-any
+            if (apps.length) {
+              rowsByTerm.set(term, apps.slice(0, BEATABLE_RANGE).map((a, j) => ({
+                app_id: String(a.appId ?? ""), app_name: String(a.title ?? ""), app_icon: String(a.icon ?? ""), position: j + 1,
+              })));
+            }
+          } catch {
+            // stays empty until its next check
+          }
+        }));
+      }
+    }
     const details = await lookupAndroidDetails([...new Set([...rowsByTerm.values()].flat().map((r) => r.app_id))], normCountry);
     for (const [term, rows] of rowsByTerm) {
       topByTerm.set(term, rows.map((r) => {
@@ -309,6 +331,8 @@ async function lookupIosDetails(ids: number[], country: string) {
 // time; each app once, however many keywords it ranks for. A failed lookup
 // leaves that app's rules unknown (skipped), never 0.
 const ANDROID_LOOKUP_MAX = 300;
+// Fresh Play searches per backfill, for terms with no recent rank check.
+const ANDROID_SEARCH_MAX = 60;
 async function lookupAndroidDetails(appIds: string[], country: string) {
   const out = new Map<string, { ratings: number | null; stars: number | null; updated: number | null }>();
   if (!appIds.length) return out;
