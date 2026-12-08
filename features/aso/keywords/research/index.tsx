@@ -454,13 +454,19 @@ export default function KeywordResearchPage() {
       .then((r) => (r.ok ? r.json() : {}))
       .then((data: Record<string, KeywordSignals>) => {
         if (loadedAppId.current !== appKey) return;
-        const found = new Set(Object.keys(data));
+        // While the first-load backfill polls, an empty row (beatableChecked 0)
+        // is an older one it hasn't rewritten yet, not the answer: keep
+        // waiting for it. The last attempt takes whatever is there.
+        const found = new Set(Object.keys(data).filter((t) => !fromBackfill || retryDelays.length === 0 || data[t].beatableChecked > 0));
         const stillMissing = terms.filter((t) => !found.has(t));
         const retrying = stillMissing.length > 0 && retryDelays.length > 0;
         // Out of retries: settle what's still missing as "no signals yet" (–)
         // instead of leaving its loading clock up.
         const done = new Set(retrying ? [...found] : terms);
-        setKeywords((prev) => prev.map((k) => (done.has(k.keyword) && (found.has(k.keyword) || fromBackfill || !k.signalsPending)
+        // A row the first-load poll is still waiting on is only touched by
+        // another refetch when that one has real data for it.
+        const settles = (k: Keyword) => fromBackfill || !k.signalsPending || (data[k.keyword]?.beatableChecked ?? 0) > 0;
+        setKeywords((prev) => prev.map((k) => (done.has(k.keyword) && settles(k)
           ? { ...k, signals: data[k.keyword] ?? null, signalsPending: false }
           : k)));
         if (retrying) loadSignals(stillMissing, retryDelays, fromBackfill);
