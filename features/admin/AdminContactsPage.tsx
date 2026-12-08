@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { EnvelopeIcon, ArrowDownTrayIcon, CheckCircleIcon } from "@heroicons/react/24/outline";
-import { CONTACT_EXPORT_BATCH_SIZE, type ContactExportBatch } from "./contactExportBatches";
+import { contactExportBatchCount, contactExportBatchRange, type ContactExportBatch } from "./contactExportBatches";
 
 type Props = {
   totalApps: number;
@@ -28,7 +28,7 @@ function BatchList({ withEmail, exports }: { withEmail: number; exports: Contact
   // Recorded server-side by the export route; mirrored here on click so the
   // status updates without a reload.
   const [log, setLog] = useState(() => new Map(exports.map((e) => [e.batch, e])));
-  const batchCount = Math.ceil(withEmail / CONTACT_EXPORT_BATCH_SIZE);
+  const batchCount = contactExportBatchCount(withEmail);
 
   if (batchCount === 0) {
     return <p className="text-sm text-gray-500">No contacts with an email yet.</p>;
@@ -38,8 +38,9 @@ function BatchList({ withEmail, exports }: { withEmail: number; exports: Contact
     <ul className="divide-y divide-white/[0.06] light:divide-black/[0.06]">
       {Array.from({ length: batchCount }, (_, i) => {
         const batch = i + 1;
-        const start = i * CONTACT_EXPORT_BATCH_SIZE + 1;
-        const rows = Math.min(CONTACT_EXPORT_BATCH_SIZE, withEmail - i * CONTACT_EXPORT_BATCH_SIZE);
+        const range = contactExportBatchRange(batch);
+        const start = range.start + 1;
+        const rows = Math.min(range.size, withEmail - range.start);
         const end = start + rows - 1;
         const done = log.get(batch);
         const grown = done && rows > done.row_count;
@@ -104,9 +105,9 @@ export default function AdminContactsPage({ totalApps, fetchedApps, withEmail, e
         </div>
 
         <div className="rounded-2xl bg-[#141417] light:bg-white p-5 shadow-lg shadow-black/20">
-          <h2 className="text-sm font-semibold text-white light:text-gray-900">Export in batches of 5k</h2>
+          <h2 className="text-sm font-semibold text-white light:text-gray-900">Export in batches of 10k</h2>
           <p className="mt-1 mb-3 text-xs text-gray-500">
-            One row per app with Name and Email. New contacts go into later batches, so a downloaded batch keeps the same apps.
+            One row per app with Name and Email. The first batch is 5k, the rest are 10k each. New contacts go into later batches, so a downloaded batch keeps the same apps.
           </p>
           <BatchList withEmail={withEmail} exports={exports} />
         </div>

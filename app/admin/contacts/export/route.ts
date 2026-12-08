@@ -1,10 +1,10 @@
 import { createRealUserClient } from "@/libs/supabase/server";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
-import { CONTACT_EXPORT_BATCH_SIZE } from "@/features/admin/contactExportBatches";
+import { contactExportBatchRange } from "@/features/admin/contactExportBatches";
 
 // CSV export of Android developer contacts (market_app_contacts, filled by
-// /api/cron/backfill-market-contacts) in 5k-app batches. Route handlers don't run under
+// /api/cron/backfill-market-contacts) in batches: the first 5k apps, then 10k each. Route handlers don't run under
 // app/admin/layout.tsx, so the super-admin check has to happen here too.
 
 // Quote every cell, and neutralize leading =+-@ so a spreadsheet app
@@ -19,13 +19,13 @@ function toCsv(header: string[], rows: unknown[][]): string {
   return [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
-// Batch N is apps (N-1)*BATCH_SIZE+1 .. N*BATCH_SIZE, one row per app, in
+// Batch N covers the range from contactExportBatchRange, one row per app, in
 // fetched_at order so new contacts land in later batches and a downloaded
 // batch keeps its rows. Logged in contact_export_batches for the page's status.
 async function exportBatch(batch: number) {
   const admin = createAdminClient();
-  const start = (batch - 1) * CONTACT_EXPORT_BATCH_SIZE;
-  const end = start + CONTACT_EXPORT_BATCH_SIZE - 1;
+  const { start, size } = contactExportBatchRange(batch);
+  const end = start + size - 1;
 
   // PostgREST caps each response at 1000 rows, so page through the batch.
   const rows: { email: string; market_apps: { name: string } }[] = [];
