@@ -284,7 +284,7 @@ function AppRow({
                   {app.country}
                 </Link>
                 {/* Keyword shortcuts for this country */}
-                <div className="flex items-center gap-px border-l border-white/[0.08] light:border-black/[0.08] px-0.5">
+                <div className="flex items-center gap-px border-l border-transparent group-hover/country:border-white/[0.08] light:group-hover/country:border-black/[0.08] px-0.5 opacity-0 group-hover/country:opacity-100 transition-opacity">
                   <button
                     onClick={goToKeywordsPage(app, "/dashboard/keywords/research")}
                     className="p-1 rounded-md text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
