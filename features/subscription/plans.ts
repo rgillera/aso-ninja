@@ -72,7 +72,7 @@ export const PLANS: Plan[] = [
       "Est. searches, impressions & downloads per keyword",
       "AI keyword suggestions",
       "Long tail keywords",
-      "Intent grouping",
+      "Keyword lists",
       "ASA & Market Intelligence",
       "ASO certification exam",
     ],

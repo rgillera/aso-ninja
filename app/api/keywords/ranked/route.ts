@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/libs/supabase/server";
+import { normalizeTerm } from "@/libs/keyword-term";
 
 export type RankedKeyword = {
   term: string;
@@ -44,4 +45,32 @@ export async function GET(request: NextRequest) {
     keywords: data?.keywords ?? [],
     history: data?.history ?? [],
   } satisfies RankedKeywordsResult);
+}
+
+// POST /api/keywords/ranked
+// body: { storeId, store, country, terms: string[] }
+// The "Ranked Over Time" history for just these keywords (an open keyword
+// list). POST so a long list doesn't overflow the query string.
+export async function POST(request: NextRequest) {
+  const body = (await request.json().catch(() => ({}))) as {
+    storeId?: unknown; store?: unknown; country?: unknown; terms?: unknown;
+  };
+  const storeId = typeof body.storeId === "string" ? body.storeId : "";
+  const store   = typeof body.store === "string" && body.store ? body.store : "ios";
+  const country = (typeof body.country === "string" && body.country ? body.country : "us").toLowerCase();
+  const terms = [...new Set(
+    (Array.isArray(body.terms) ? body.terms : [])
+      .filter((t): t is string => typeof t === "string")
+      .map(normalizeTerm)
+      .filter(Boolean)
+  )];
+  if (!storeId || !terms.length) return NextResponse.json({ history: [] });
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("keyword_ranked_history_for_terms", {
+    p_app_id: storeId, p_store: store, p_country: country, p_terms: terms,
+  });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({ history: (data ?? []) as RankedHistoryPoint[] });
 }

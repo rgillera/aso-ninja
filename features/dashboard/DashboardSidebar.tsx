@@ -15,7 +15,6 @@ import {
   PuzzlePieceIcon,
   ArrowTrendingUpIcon,
   ListBulletIcon,
-  TagIcon,
   UserCircleIcon,
   CreditCardIcon,
   LockClosedIcon,
@@ -142,7 +141,6 @@ const keywordLinks: { label: string; fullLabel: string; href: string; icon: type
   { label: "Performance", fullLabel: "Keyword Performance", href: "/dashboard/keywords/performance", icon: ArrowTrendingUpIcon },
   { label: "Inspector", fullLabel: "Keyword Inspector", href: "/dashboard/keywords/inspector", icon: DocumentMagnifyingGlassIcon, minPlan: "pro", newBadge: { launchedOn: "2026-10-19", showUntil: "2026-11-18" } },
   { label: "Long Tail", fullLabel: "Long Tail Keywords", href: LONG_TAIL_HREF, icon: PuzzlePieceIcon, minPlan: "pro" },
-  { label: "Group by Intent", fullLabel: "Group by Intent", href: "/dashboard/keywords/intent", icon: TagIcon, minPlan: "pro" },
   { label: "Ranked", fullLabel: "Ranked Keywords", href: "/dashboard/keywords/ranked", icon: ListBulletIcon, minPlan: "pro_plus" },
   { label: "Simulator", fullLabel: "Keyword Simulator", href: "/dashboard/keywords/simulator", icon: BeakerIcon, minPlan: "pro_plus" },
 ];

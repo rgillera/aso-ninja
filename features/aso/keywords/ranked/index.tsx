@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChartBarIcon, ChevronDownIcon, ChevronUpIcon, ListBulletIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { ChartBarIcon, ChevronDownIcon, ChevronUpIcon, ExclamationTriangleIcon, ListBulletIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 } from "recharts";
@@ -15,6 +15,11 @@ import { RankHistoryPanel } from "@/features/aso/keywords/performance/RankHistor
 import { FeatureLocked } from "@/features/subscription/FeatureLocked";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
 import { RankedTable } from "./RankedTable";
+import { useWorkspaceId } from "@/features/dashboard/WorkspaceContext";
+import { PlanLimitMessage } from "@/features/subscription/PlanLimitMessage";
+import { useKeywordLists } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
+import { normalizeTerm } from "@/libs/keyword-term";
 import {
   DEFAULT_FILTERS, wordCount,
   type RankedKeyword, type RankedHistoryPoint, type Filters,
@@ -118,6 +123,40 @@ export default function RankedKeywordsPage() {
   const [volumeHistoryTerm, setVolumeHistoryTerm] = useState<string | null>(null);
   const [rankHistoryTerm, setRankHistoryTerm] = useState<string | null>(null);
   const [translateToggle, setTranslateToggle] = useState(false);
+  const workspaceId = useWorkspaceId();
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Keyword lists, shared with Keyword Research and Performance. This page is
+  // Pro+, so lists (Pro and up) are always available here.
+  const keywordLists = useKeywordLists(activeApp, workspaceId, setSaveError, !isLocked);
+
+  // Ranked keywords aren't all tracked, and lists only hold tracked ones:
+  // track them first (no-op for ones already tracked; metrics fill in on the
+  // next Keyword Research load).
+  async function trackFirst(terms: string[]): Promise<boolean> {
+    if (!workspaceId || !activeApp || !terms.length) return false;
+    const res = await fetch("/api/keywords/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        terms,
+        workspaceId,
+        appId: activeApp.id,
+        bundleId: activeApp.bundle_id,
+        storeId: activeApp.store_id,
+        appName: activeApp.name,
+        iconUrl: activeApp.icon_url ?? undefined,
+        store: activeApp.store,
+        country: activeApp.country,
+      }),
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      const body: { error?: string } = res ? await res.json().catch(() => ({})) : {};
+      setSaveError(body.error ?? "Couldn't track these keywords.");
+      return false;
+    }
+    return true;
+  }
 
   useEffect(() => {
     const storeId = activeApp?.store_id;
@@ -138,10 +177,53 @@ export default function RankedKeywordsPage() {
       .finally(() => setLoading(false));
   }, [activeApp?.store_id, activeApp?.store, activeApp?.country, isLocked]);
 
+  // The open list narrows the table and the Ranked Over Time chart.
+  const activeList = keywordLists.activeList;
+
+  // The chart's history for the open list, fetched per list + its terms.
+  // Tagged with that key so a stale response never shows under another list.
+  const listHistoryKey = activeList && activeApp?.store_id
+    ? `${activeApp.store_id}|${activeApp.store}|${activeApp.country}|${[...activeList.terms].sort().join(",")}`
+    : null;
+  const [listHistory, setListHistory] = useState<{ key: string; history: RankedHistoryPoint[] } | null>(null);
+  useEffect(() => {
+    if (!listHistoryKey || !activeList || !activeApp?.store_id) return;
+    let cancelled = false;
+    fetch("/api/keywords/ranked", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storeId: activeApp.store_id,
+        store: activeApp.store ?? "ios",
+        country: activeApp.country ?? "us",
+        terms: activeList.terms,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : { history: [] }))
+      .then((data: { history?: RankedHistoryPoint[] }) => {
+        if (!cancelled) setListHistory({ key: listHistoryKey, history: data.history ?? [] });
+      })
+      .catch(() => { if (!cancelled) setListHistory({ key: listHistoryKey, history: [] }); });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listHistoryKey]);
+  const chartHistory = listHistoryKey
+    ? (listHistory?.key === listHistoryKey ? listHistory.history : [])
+    : history;
+  const chartLoading = listHistoryKey ? listHistory?.key !== listHistoryKey : loading;
+  const listKeywords = useMemo(() => {
+    if (!activeList) return keywords;
+    const terms = new Set(activeList.terms);
+    return keywords.filter((k) => terms.has(normalizeTerm(k.term)));
+  }, [keywords, activeList]);
+  const rankedNormalized = new Set(keywords.map((k) => normalizeTerm(k.term)));
+  // Here a list's count is how many of its keywords rank.
+  const countInList = (list: KeywordList) => list.terms.filter((t) => rankedNormalized.has(t)).length;
+
   const filtered = useMemo(() => {
     if (!activeApp) return [];
     const q = filters.query.trim().toLowerCase();
-    return keywords.filter((k) => {
+    return listKeywords.filter((k) => {
       if (q && !k.term.toLowerCase().includes(q)) return false;
       const vol = k.volume ?? 0;
       if (vol < filters.volumeMin || vol > filters.volumeMax) return false;
@@ -149,7 +231,7 @@ export default function RankedKeywordsPage() {
       if (filters.wordCount !== "all" && wordCount(k.term) !== filters.wordCount) return false;
       return true;
     });
-  }, [keywords, filters, activeApp]);
+  }, [listKeywords, filters, activeApp]);
 
   if (isLocked) {
     return (
@@ -175,9 +257,19 @@ export default function RankedKeywordsPage() {
     <div className="h-full flex flex-col overflow-hidden bg-[#0e0e10] light:bg-[#f7f7f8]">
       <AppHeader app={activeApp} title="All Ranked Keywords" />
 
+      {saveError && (
+        <div className="flex items-center gap-2 px-4 py-2.5 bg-red-500/10 border-b border-red-500/20 text-red-400 light:text-red-600 text-xs">
+          <ExclamationTriangleIcon className="size-4 shrink-0" />
+          <span className="flex-1"><PlanLimitMessage message={saveError} /></span>
+          <button onClick={() => setSaveError(null)} className="shrink-0 hover:text-red-300">
+            <XMarkIcon className="size-4" />
+          </button>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto">
         <div className="mx-6 mt-4 mb-4 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
-          <CardHeader title="Ranked Over Time" divider={chartOpen}>
+          <CardHeader title="Ranked Over Time" subtitle={activeList ? activeList.name : undefined} divider={chartOpen}>
             <button
               onClick={toggleChart}
               title={chartOpen ? "Collapse chart" : "Expand chart"}
@@ -186,7 +278,7 @@ export default function RankedKeywordsPage() {
               {chartOpen ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
             </button>
           </CardHeader>
-          {chartOpen && <RankedChart history={history} loading={loading} />}
+          {chartOpen && <RankedChart history={chartHistory} loading={chartLoading} />}
         </div>
 
         {loading || keywords.length === 0 ? (
@@ -208,7 +300,7 @@ export default function RankedKeywordsPage() {
           </div>
         ) : (
           <RankedTable
-            keywords={keywords}
+            keywords={listKeywords}
             filtered={filtered}
             filters={filters}
             onFiltersChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
@@ -217,6 +309,7 @@ export default function RankedKeywordsPage() {
             translateToggle={translateToggle && !translateLocked}
             translateLocked={translateLocked}
             onTranslateToggle={() => !translateLocked && setTranslateToggle((v) => !v)}
+            keywordLists={{ state: keywordLists, totalCount: keywords.length, countFor: countInList, trackFirst }}
           />
         )}
       </div>

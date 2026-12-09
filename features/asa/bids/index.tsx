@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BanknotesIcon, InformationCircleIcon, MagnifyingGlassIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
+import { BanknotesIcon, InformationCircleIcon, MagnifyingGlassIcon, DevicePhoneMobileIcon, ExclamationTriangleIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AppHeader } from "@/features/aso/AppHeader";
 import { useActiveApp, useActiveAppResolving, ActiveAppLoading } from "@/features/dashboard/ActiveAppContext";
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
@@ -11,6 +11,9 @@ import { isPlanAtLeast } from "@/features/subscription/planTiers";
 import { BidSuggestionsTable } from "./BidSuggestionsTable";
 import { suggestBid, type BidSuggestion } from "./types";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
+import { useKeywordLists } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
+import { normalizeTerm } from "@/libs/keyword-term";
 
 function NoAppSelected() {
   const resolving = useActiveAppResolving();
@@ -62,6 +65,16 @@ export default function BidSuggestionsPage() {
     [keywords]
   );
 
+  // Keyword lists, shared with the keyword pages. This page is Pro and up,
+  // same as lists.
+  const [listError, setListError] = useState<string | null>(null);
+  const keywordLists = useKeywordLists(activeApp, workspaceId, setListError, !locked && activeApp?.store === "ios");
+  const activeList = keywordLists.activeList;
+  const listTerms = activeList ? new Set(activeList.terms) : null;
+  const shownSuggestions = listTerms ? suggestions.filter((s) => listTerms.has(normalizeTerm(s.term))) : suggestions;
+  const trackedNormalized = new Set(keywords.map((k) => normalizeTerm(k.term)));
+  const countInList = (list: KeywordList) => list.terms.filter((t) => trackedNormalized.has(t)).length;
+
   if (locked) {
     return (
       <div className="h-full flex flex-col overflow-hidden bg-[#0e0e10] light:bg-[#f7f7f8]">
@@ -86,6 +99,15 @@ export default function BidSuggestionsPage() {
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[#0e0e10] light:bg-[#f7f7f8]">
       <AppHeader app={activeApp} title="Bid Suggestions" />
+      {listError && (
+        <div className="flex items-center gap-2 px-4 py-2.5 bg-red-500/10 border-b border-red-500/20 text-red-400 light:text-red-600 text-xs">
+          <ExclamationTriangleIcon className="size-4 shrink-0" />
+          <span className="flex-1">{listError}</span>
+          <button onClick={() => setListError(null)} className="shrink-0 hover:text-red-300">
+            <XMarkIcon className="size-4" />
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-1.5 px-6 pt-3 text-xs text-gray-500">
         <InformationCircleIcon className="size-3.5 text-gray-600 light:text-gray-400 shrink-0" />
         Suggested tiers only, not live Apple Search Ads auction data.
@@ -115,7 +137,10 @@ export default function BidSuggestionsPage() {
           </div>
         ) : (
           <div className="mt-4">
-            <BidSuggestionsTable rows={suggestions} />
+            <BidSuggestionsTable
+              rows={shownSuggestions}
+              keywordLists={{ state: keywordLists, totalCount: keywords.length, countFor: countInList }}
+            />
           </div>
         )}
       </div>

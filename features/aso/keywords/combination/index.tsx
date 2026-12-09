@@ -17,7 +17,9 @@ import { MAX_COMBINATIONS_PER_SEED, COMBINATIONS_PER_ROUND, type CombinationGrou
 import type { CombinationsResult } from "@/app/api/keywords/combinations/route";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
 import type { SavedCombinationGroup } from "@/app/api/keywords/combination-groups/route";
-import type { IntentTheme } from "@/features/aso/keywords/intent/types";
+import { useKeywordLists } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList, KeywordListColor } from "@/features/aso/keywords/lists/types";
+import { normalizeTerm } from "@/libs/keyword-term";
 
 function NoAppSelected() {
   const resolving = useActiveAppResolving();
@@ -42,8 +44,7 @@ export type LongTailDock = {
   // of the same seed (it re-expands the group if it's already there).
   seedRequest: { seed: string; nonce: number } | null;
   trackedTerms: Set<string>;
-  // Resolves once the keywords are saved, so "Group by intent" can assign
-  // the rows right after.
+  // Resolves once the keywords are saved.
   onTrack: (terms: string[]) => Promise<void>;
 };
 
@@ -58,7 +59,6 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
   const [trackedKeywords, setTrackedKeywords] = useState<Set<string>>(new Set());
   const [pendingTerms, setPendingTerms] = useState<Set<string>>(new Set());
   const [translateToggle, setTranslateToggle] = useState(false);
-  const [intentThemes, setIntentThemes] = useState<IntentTheme[]>([]);
   const { setGuardMessage } = useNavigationGuard();
   const docked = !!dock;
   useEffect(() => {
@@ -72,6 +72,25 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
   const [appSubtitle, setAppSubtitle] = useState<string>("");
   const [saveError, setSaveError] = useState<string | null>(null);
   const trackedSet = dock ? dock.trackedTerms : trackedKeywords;
+
+  // Keyword lists, shared with the other keyword pages. Docked in Keyword
+  // Research, that page's list handles it (adds go through dock.onTrack), so
+  // only the full page loads them.
+  const keywordLists = useKeywordLists(activeApp, workspaceId, setSaveError, !docked && !isLocked);
+  const activeList = docked ? null : keywordLists.activeList;
+  const listTerms = activeList ? new Set(activeList.terms) : null;
+  const inList = (term: string) => !listTerms || listTerms.has(normalizeTerm(term));
+  const countInList = (list: KeywordList) => list.terms.filter((t) => trackedSet.has(t)).length;
+
+  // From the bulk bar: track, then add. The new list is created empty first
+  // (it only accepts tracked keywords), then filled once they're saved.
+  function addToList(listId: string, terms: string[]) {
+    void addTermsToTracked(terms, listId);
+  }
+  async function createListWithTerms(name: string, color: KeywordListColor, terms: string[]) {
+    const list = await keywordLists.createList(name, color);
+    if (list) await addTermsToTracked(terms, list.id);
+  }
 
   // Shared identity for resolving/creating the apps row server-side — mirrors
   // the fallback used by /api/keywords/save so this works for a previewed
@@ -275,24 +294,6 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
     return () => window.removeEventListener("focus", refreshTracked);
   }, [docked, activeApp?.id, activeApp?.bundle_id, workspaceId, isLocked]);
 
-  // Load this app's intent themes so selected combinations can be added
-  // straight into one — same identity fallback as the tracked-keywords load
-  // above, for a previewed app with no formal apps-table id yet.
-  useEffect(() => {
-    if (!activeApp || isLocked) return;
-    const params: Record<string, string> | null = activeApp.id
-      ? { appId: activeApp.id }
-      : workspaceId && activeApp.bundle_id && activeApp.store
-        ? { workspaceId, bundleId: activeApp.bundle_id, store: activeApp.store, country: activeApp.country ?? "us" }
-        : null;
-    if (!params) return;
-
-    fetch(`/api/keywords/intents?${new URLSearchParams(params)}`)
-      .then((r) => r.json())
-      .then((data: { themes?: IntentTheme[] }) => setIntentThemes(data.themes ?? []))
-      .catch(() => {});
-  }, [activeApp?.id, activeApp?.bundle_id, activeApp?.store, activeApp?.country, workspaceId, isLocked]);
-
   async function handleAddSeeds(seeds: string[]) {
     const existing = new Set(groups.map((g) => g.seed.toLowerCase()));
     const fresh = [...new Set(seeds.map((s) => s.toLowerCase().trim()).filter(Boolean))]
@@ -393,7 +394,13 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
     deleteGroupFromDb(seed);
   }
 
-  async function addTermsToTracked(terms: string[]) {
+  // listId: also put the terms into this keyword list (once they're saved).
+  // On the full page, defaults to the open list.
+  async function addTermsToTracked(terms: string[], listId: string | undefined = activeList?.id) {
+    if (listId && !dock) {
+      const already = terms.filter((t) => trackedSet.has(t.toLowerCase()));
+      if (already.length) keywordLists.addTerms(listId, already);
+    }
     // Filter out already tracked AND currently in-flight terms to prevent duplicates
     const fresh = terms.filter((t) => {
       const lower = t.toLowerCase();
@@ -478,6 +485,7 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
       return;
     }
     setTrackedKeywords((prev) => new Set([...prev, ...freshLower]));
+    if (listId) keywordLists.addTerms(listId, fresh);
 
     try {
       // Phase 1: fast metrics (no LLM) — update the saved record with real data
@@ -502,23 +510,6 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
       // Phase 1 failed — keyword is already saved with empty metrics, just clear pending
       setPendingTerms((prev) => { const next = new Set(prev); freshLower.forEach((t) => next.delete(t)); return next; });
     }
-  }
-
-  // Adds the selection to tracked keywords, then assigns the resulting
-  // keyword rows to an intent theme in one action — the "Group by intent"
-  // bulk-selection button. Awaits the full add (including metrics) so the
-  // keyword rows this assigns against are guaranteed to exist first.
-  async function addTermsToIntent(terms: string[], themeId: string) {
-    if (!terms.length) return;
-    await addTermsToTracked(terms);
-    if (!workspaceId) return;
-    try {
-      await fetch("/api/keywords/intents", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...combinationIdentity(), terms, themeId }),
-      });
-    } catch {}
   }
 
   if (isLocked) {
@@ -572,18 +563,18 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
       ) : (
         <div className="flex-1 overflow-y-auto pt-4">
           <CombinationTable
-            groups={groups}
+            groups={groups.filter((g) => inList(g.seed))}
             trackedSet={trackedSet}
             pendingSet={pendingTerms}
             availableSeeds={researchTerms.filter(
-              (t) => !groups.some((g) => g.seed === t.toLowerCase())
+              (t) => inList(t) && !groups.some((g) => g.seed === t.toLowerCase())
             )}
             onAddSeeds={handleAddSeeds}
             onToggleExpand={handleToggleExpand}
             onGenerateMore={handleGenerateMore}
 
             onAddTerm={(term) => addTermsToTracked([term])}
-            onAddTerms={addTermsToTracked}
+            onAddTerms={(terms) => addTermsToTracked(terms)}
 
             onRemoveGroup={handleRemoveGroup}
             onLiveSearch={(term) => setLiveSearchTerm(term)}
@@ -592,8 +583,13 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
             translateToggle={translateToggle && !translateLocked}
             translateLocked={translateLocked}
             onTranslateToggle={() => !translateLocked && setTranslateToggle((v) => !v)}
-            intentThemes={intentThemes}
-            onAddTermsToIntent={addTermsToIntent}
+            keywordLists={{
+              state: keywordLists,
+              totalCount: researchTerms.length,
+              countFor: countInList,
+              onAddToList: addToList,
+              onCreateWithTerms: createListWithTerms,
+            }}
           />
         </div>
       )}

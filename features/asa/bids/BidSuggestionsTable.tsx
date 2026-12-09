@@ -1,12 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MagnifyingGlassIcon, ArrowDownTrayIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
 import { SelectionActionBar } from "@/features/aso/keywords/SelectionActionBar";
+import { CardHeader } from "@/features/dashboard/CardHeader";
+import { KeywordListSelector, ListDialog, defaultListName } from "@/features/aso/keywords/research/KeywordListSelector";
+import type { KeywordListsState } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 import { BID_TIER_ORDER, type BidSuggestion, type BidTier } from "./types";
 
-type Props = { rows: BidSuggestion[] };
+type Props = {
+  rows: BidSuggestion[];
+  /** Keyword lists. `rows` is already narrowed to the open list. */
+  keywordLists?: { state: KeywordListsState; totalCount: number; countFor: (list: KeywordList) => number };
+};
 
 type SortKey = "term" | "volume" | "rank" | "opportunity" | "tier";
 
@@ -51,11 +59,20 @@ function RankCell({ rank }: { rank: number | null }) {
   );
 }
 
-export function BidSuggestionsTable({ rows }: Props) {
+export function BidSuggestionsTable({ rows, keywordLists }: Props) {
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("tier");
   const [sortAsc, setSortAsc] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [newListFromSelection, setNewListFromSelection] = useState<string[] | null>(null);
+  // Switching lists clears the selection (its rows may not be shown).
+  const activeList = keywordLists?.state.activeList ?? null;
+  const activeListId = activeList?.id ?? null;
+  const [shownListId, setShownListId] = useState(activeListId);
+  if (shownListId !== activeListId) {
+    setShownListId(activeListId);
+    setSelected(new Set());
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -80,8 +97,9 @@ export function BidSuggestionsTable({ rows }: Props) {
   }
 
   function handleExport() {
+    const slug = activeList ? activeList.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
     downloadCsv(
-      "asa-bid-suggestions.csv",
+      `asa-bid-suggestions${slug ? `-${slug}` : ""}.csv`,
       ["Keyword", "Volume", "Organic Rank", "Opportunity", "Suggested Bid", "Why"],
       sorted.map((r) => [r.term, r.keyword.volume, r.keyword.rank ?? "", r.keyword.opportunity ?? "", r.tier, r.reason])
     );
@@ -130,6 +148,18 @@ export function BidSuggestionsTable({ rows }: Props) {
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm overflow-hidden">
+      <CardHeader title="Bid suggestions" count={rows.length}>
+        {keywordLists && (
+          <KeywordListSelector
+            lists={keywordLists.state}
+            totalCount={keywordLists.totalCount}
+            countFor={keywordLists.countFor}
+            onExport={handleExport}
+            copyTerms={() => sorted.map((r) => r.term)}
+            exportLocked={false}
+          />
+        )}
+      </CardHeader>
       <div className="px-4 py-3 border-b border-white/[0.07] light:border-black/[0.08] flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5 rounded-md bg-[#0a0a0c] light:bg-gray-50 px-2 py-1.5">
           <MagnifyingGlassIcon className="size-3.5 text-gray-500 shrink-0" />
@@ -140,14 +170,6 @@ export function BidSuggestionsTable({ rows }: Props) {
             className="bg-transparent text-xs text-gray-300 light:text-gray-700 placeholder-gray-600 light:placeholder-gray-400 outline-none min-w-0"
           />
         </div>
-
-        <button
-          onClick={handleExport}
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-gray-400 light:text-gray-600 hover:text-white light:hover:text-gray-900 hover:bg-white/[0.05] light:hover:bg-black/[0.04] transition-colors"
-        >
-          <ArrowDownTrayIcon className="size-3.5" />
-          Export CSV
-        </button>
 
         <span className="ml-auto text-xs text-gray-600 light:text-gray-400">{filtered.length.toLocaleString()} / {rows.length.toLocaleString()}</span>
       </div>
@@ -200,7 +222,9 @@ export function BidSuggestionsTable({ rows }: Props) {
         {filtered.length === 0 && (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <MagnifyingGlassIcon className="size-8 text-gray-700 light:text-gray-300 mb-3" />
-            <p className="text-sm font-medium text-gray-400 light:text-gray-600">No keywords match your search</p>
+            <p className="text-sm font-medium text-gray-400 light:text-gray-600">
+              {activeList && rows.length === 0 ? "This list is empty" : "No keywords match your search"}
+            </p>
           </div>
         )}
       </div>
@@ -211,7 +235,30 @@ export function BidSuggestionsTable({ rows }: Props) {
         onClear={() => setSelected(new Set())}
         onCopy={handleCopySelection}
         onExport={handleExportSelection}
+        keywordLists={keywordLists ? {
+          lists: keywordLists.state.lists.filter((l) => l.id !== activeListId),
+          onAdd: (listId) => { keywordLists.state.addTerms(listId, [...selected]); setSelected(new Set()); },
+          onCreate: () => setNewListFromSelection([...selected]),
+          onRemoveFromList: activeListId
+            ? () => { keywordLists.state.removeTerms(activeListId, [...selected]); setSelected(new Set()); }
+            : undefined,
+        } : undefined}
       />
+
+      {keywordLists && newListFromSelection && (
+        <ListDialog
+          title={`New list with ${newListFromSelection.length} keyword${newListFromSelection.length === 1 ? "" : "s"}`}
+          initialName={defaultListName(keywordLists.state.lists)}
+          initialColor={keywordLists.state.nextColor()}
+          submitLabel="Create list"
+          onCancel={() => setNewListFromSelection(null)}
+          onSubmit={(name, color) => {
+            keywordLists.state.createList(name, color, newListFromSelection);
+            setNewListFromSelection(null);
+            setSelected(new Set());
+          }}
+        />
+      )}
     </div>
   );
 }

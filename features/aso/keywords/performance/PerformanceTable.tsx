@@ -36,6 +36,9 @@ import { estimateDailySearches, formatEstimate } from "@/libs/keyword-impression
 import { PerformanceFilters } from "./PerformanceFilters";
 import { SelectionActionBar } from "@/features/aso/keywords/SelectionActionBar";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
+import { KeywordListSelector, ListDialog, defaultListName } from "@/features/aso/keywords/research/KeywordListSelector";
+import type { KeywordListsState } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 import type { MonthCoverage } from "@/app/api/keywords/month-coverage/route";
 
 type Props = {
@@ -72,6 +75,8 @@ type Props = {
   onExportReport: () => void;
   exportingReport?: boolean;
   monthCoverage?: MonthCoverage | null;
+  /** Keyword lists. `keywords` is already narrowed to the open list. */
+  keywordLists?: { state: KeywordListsState; totalCount: number; countFor: (list: KeywordList) => number; locked: boolean };
 };
 
 const PAGE_SIZE = 25;
@@ -241,6 +246,7 @@ export function PerformanceTable({
   onRefetchRanks, refetchingRanks, stuckRankCount,
   translateToggle, translateLocked = false, onTranslateToggle,
   onExportReport, exportingReport = false, monthCoverage = null,
+  keywordLists,
 }: Props) {
   const planSlug = usePlanSlug();
   const downloadsLocked = !isPlanAtLeast(planSlug, "pro");
@@ -252,6 +258,15 @@ export function PerformanceTable({
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [newListFromSelection, setNewListFromSelection] = useState<string[] | null>(null);
+  // Switching lists starts from the first page with nothing checked.
+  const activeListId = keywordLists?.state.activeList?.id ?? null;
+  const [shownListId, setShownListId] = useState(activeListId);
+  if (shownListId !== activeListId) {
+    setShownListId(activeListId);
+    setSelected(new Set());
+    setPage(1);
+  }
   const [translations, setTranslations] = useState<Record<string, string>>({});
   const [translating, setTranslating] = useState(false);
 
@@ -333,6 +348,15 @@ export function PerformanceTable({
     downloadCsv(`keywords-${Date.now()}.csv`, headers, data);
   }
 
+  // The list selector's export: every row in the current view.
+  function handleExportView() {
+    const headers = ["Keyword", "Volume", "Rank", "Est. Daily Downloads"];
+    const data = filtered.map((k) => [k.term, k.volume, k.rank ?? unrankedLabel(activeApp.store), k.estimatedDownloads ?? "-"]);
+    const listName = keywordLists?.state.activeList?.name;
+    const slug = listName ? listName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
+    downloadCsv(`keywords${slug ? `-${slug}` : ""}-${Date.now()}.csv`, headers, data);
+  }
+
   function handleRemoveSelectedClick() {
     onRemoveSelected(selectedTerms);
     setSelected(new Set());
@@ -380,7 +404,19 @@ export function PerformanceTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
-      <CardHeader title="Keyword Performance" count={keywords.length} />
+      <CardHeader title="Keyword Performance" count={keywords.length}>
+        {keywordLists && (
+          <KeywordListSelector
+            lists={keywordLists.state}
+            totalCount={keywordLists.totalCount}
+            countFor={keywordLists.countFor}
+            onExport={handleExportView}
+            copyTerms={() => filtered.map((k) => k.term)}
+            exportLocked={!isPlanAtLeast(planSlug, "basic")}
+            locked={keywordLists.locked}
+          />
+        )}
+      </CardHeader>
       {keywords.length > 0 && (
         <div className="grid grid-cols-2 divide-x divide-white/[0.07] light:divide-black/[0.08] border-b border-white/[0.07] light:border-black/[0.08]">
           <div className="px-5 py-3.5">
@@ -445,8 +481,14 @@ export function PerformanceTable({
       {keywords.length === 0 ? (
         <div className="py-12 text-center px-6">
           <MagnifyingGlassIcon className="size-8 text-gray-700 light:text-gray-300 mx-auto mb-3" />
-          <p className="text-sm font-medium text-gray-400 light:text-gray-600">Your keyword list is empty</p>
-          <p className="mt-1 text-xs text-gray-600 light:text-gray-400">Add keywords to this list to monitor their performance.</p>
+          <p className="text-sm font-medium text-gray-400 light:text-gray-600">
+            {keywordLists?.state.activeList ? "This list is empty" : "Your keyword list is empty"}
+          </p>
+          <p className="mt-1 text-xs text-gray-600 light:text-gray-400">
+            {keywordLists?.state.activeList
+              ? "Add keywords above, or select keywords in All keywords and use Add to list."
+              : "Add keywords to this list to monitor their performance."}
+          </p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="py-12 text-center px-6">
@@ -718,7 +760,30 @@ export function PerformanceTable({
         onStar={() => onStarSelected(selectedTerms)}
         onExport={handleExportSelected}
         onDelete={handleRemoveSelectedClick}
+        keywordLists={keywordLists && !keywordLists.locked ? {
+          lists: keywordLists.state.lists.filter((l) => l.id !== activeListId),
+          onAdd: (listId) => { keywordLists.state.addTerms(listId, selectedTerms); setSelected(new Set()); },
+          onCreate: () => setNewListFromSelection(selectedTerms),
+          onRemoveFromList: activeListId
+            ? () => { keywordLists.state.removeTerms(activeListId, selectedTerms); setSelected(new Set()); }
+            : undefined,
+        } : undefined}
       />
+
+      {keywordLists && newListFromSelection && (
+        <ListDialog
+          title={`New list with ${newListFromSelection.length} keyword${newListFromSelection.length === 1 ? "" : "s"}`}
+          initialName={defaultListName(keywordLists.state.lists)}
+          initialColor={keywordLists.state.nextColor()}
+          submitLabel="Create list"
+          onCancel={() => setNewListFromSelection(null)}
+          onSubmit={(name, color) => {
+            keywordLists.state.createList(name, color, newListFromSelection);
+            setNewListFromSelection(null);
+            setSelected(new Set());
+          }}
+        />
+      )}
     </div>
   );
 }

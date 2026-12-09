@@ -5,7 +5,6 @@ import { isGeminiReachable } from "@/libs/gemini";
 import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
 import { fetchIosCoreMetrics, fetchAndroidCoreMetrics } from "@/libs/keyword-core-metrics";
 import {
-  type IntentTheme,
   type AppMeta,
   isBrandKeyword,
   computeRelevancy,
@@ -25,7 +24,6 @@ type Metrics = {
   results: number | null;
   relevancy: number | null;
   rank: number | null;
-  intentThemeId: string | null;
 };
 
 // ── Metric fetchers ───────────────────────────────────────────────────────────
@@ -69,20 +67,18 @@ async function fetchIosMetricsBase(term: string, country: string, appName: strin
 // eligibility, mount-time backfill), so this keyword is retried — and
 // re-flagged via _aiDown — on the very next fetch instead of getting stuck
 // behind a fake persisted score.
-async function scoreMetrics(term: string, appName: string, base: IosBase, appMeta: AppMeta, withRelevancy: boolean, aiReachable: boolean, themes: IntentTheme[]): Promise<Metrics> {
+async function scoreMetrics(term: string, appName: string, base: IosBase, appMeta: AppMeta, withRelevancy: boolean, aiReachable: boolean): Promise<Metrics> {
   let relevancy: number | null = null;
   let opportunity: number | null = null;
-  let intentThemeId: string | null = null;
   if (withRelevancy && aiReachable) {
-    const result = await computeRelevancy(term, appName, appMeta.subtitle, base.topTitles, appMeta.embedding, appMeta.description, themes, appMeta.developer);
+    const result = await computeRelevancy(term, appName, appMeta.subtitle, base.topTitles, appMeta.embedding, appMeta.description, appMeta.developer);
     relevancy = result.score;
-    intentThemeId = result.intentThemeId;
     opportunity = Math.round(Math.sqrt(base.volume * base.chance) * Math.pow(relevancy / 100, 2));
   }
-  return { volume: base.volume, diff: base.diff, chance: base.chance, opportunity, results: base.results, relevancy, rank: base.rank, intentThemeId };
+  return { volume: base.volume, diff: base.diff, chance: base.chance, opportunity, results: base.results, relevancy, rank: base.rank };
 }
 
-async function fetchAndroidMetrics(term: string, country: string, appName: string, storeId: string, appMeta: AppMeta, withRelevancy: boolean, aiReachable: boolean, supabase: SupabaseClient, themes: IntentTheme[]): Promise<Metrics | null> {
+async function fetchAndroidMetrics(term: string, country: string, appName: string, storeId: string, appMeta: AppMeta, withRelevancy: boolean, aiReachable: boolean, supabase: SupabaseClient): Promise<Metrics | null> {
   // Search, volume, difficulty and today's persisted snapshot (popularity +
   // rankings history) — shared with Keyword Inspector.
   const core = await fetchAndroidCoreMetrics(supabase, term, country);
@@ -96,19 +92,17 @@ async function fetchAndroidMetrics(term: string, country: string, appName: strin
 
   let relevancy: number | null = null;
   let opportunity: number | null = null;
-  let intentThemeId: string | null = null;
   // AI provider down → leave both null (see comment in scoreMetrics).
   if (withRelevancy && aiReachable) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const topTitles = apps.slice(0, 10).map((r: any) => r.title ?? "");
-    const result = await computeRelevancy(term, appName, appMeta.subtitle, topTitles, appMeta.embedding, appMeta.description, themes, appMeta.developer);
+    const result = await computeRelevancy(term, appName, appMeta.subtitle, topTitles, appMeta.embedding, appMeta.description, appMeta.developer);
     relevancy = result.score;
-    intentThemeId = result.intentThemeId;
     const base = Math.sqrt(volume * chance);
     opportunity = Math.round(base * Math.pow(relevancy / 100, 2));
   }
 
-  return { volume, diff, chance, opportunity, results: count, relevancy, rank, intentThemeId };
+  return { volume, diff, chance, opportunity, results: count, relevancy, rank };
 }
 
 // ── Route handler ─────────────────────────────────────────────────────────────
@@ -133,11 +127,6 @@ export async function GET(request: NextRequest) {
   // keyword) — relevancy/opportunity come back null and get back-filled by a
   // follow-up non-fast request.
   const fast       = searchParams.get("fast") === "1";
-  // forceIntent=1 bypasses the 7-day DB cache even for terms that already
-  // have a fresh relevancy score, so a newly (re)generated intent theme list
-  // gets applied to already-tracked keywords instead of waiting up to 7 days
-  // for their cache to expire naturally.
-  const forceIntent = searchParams.get("forceIntent") === "1";
 
   // Each term arrives percent-encoded (see newKeywords.map(encodeURIComponent)
   // on the client) so a literal comma inside a keyword — e.g. "10,000
@@ -176,19 +165,19 @@ export async function GET(request: NextRequest) {
   // Scored rows past CACHE_TTL_MS: refetched below for fresh volume/rank, but
   // if they don't get re-scored this time, their old score is kept (the DB
   // does the same on save — see trg_keep_relevancy_score).
-  const staleScored: Record<string, { relevancy: number; frozen: boolean; intentThemeId: string | null }> = {};
-  if (appId && !forceIntent) {
+  const staleScored: Record<string, { relevancy: number; frozen: boolean }> = {};
+  if (appId) {
     const { data: rows } = await supabase
       .from("keyword_metrics")
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .select("volume, diff, chance, opportunity, relevancy, relevancy_scored, relevancy_frozen, rank, intent_theme_id, results, updated_at, keywords(term)" as any)
+      .select("volume, diff, chance, opportunity, relevancy, relevancy_scored, relevancy_frozen, rank, results, updated_at, keywords(term)" as any)
       .eq("app_id", appId);
 
     for (const row of (rows ?? []) as any[]) { // eslint-disable-line @typescript-eslint/no-explicit-any
       const term = row.keywords?.term as string | undefined;
       if (!term || !terms.includes(term)) continue;
       if (Date.now() - new Date(row.updated_at as string).getTime() > CACHE_TTL_MS) {
-        if (row.relevancy_scored) staleScored[term] = { relevancy: row.relevancy, frozen: row.relevancy_frozen, intentThemeId: row.intent_theme_id ?? null };
+        if (row.relevancy_scored) staleScored[term] = { relevancy: row.relevancy, frozen: row.relevancy_frozen };
         continue;
       }
       const isBrand  = appName ? isBrandKeyword(term, appName) : false;
@@ -211,7 +200,6 @@ export async function GET(request: NextRequest) {
         volume: row.volume, diff: row.diff, chance: row.chance,
         opportunity, results: row.results ?? null,
         relevancy, rank: row.rank ?? null,
-        intentThemeId: row.intent_theme_id ?? null,
       };
     }
   }
@@ -263,17 +251,6 @@ export async function GET(request: NextRequest) {
           : fetchIosAppMeta(appName, country))
       : { description: "", subtitle: "", category: "", developer: "", embedding: null };
 
-    // This app's intent theme list — classification piggybacks on the same
-    // LLM call as relevancy, so an app with no themes generated yet just
-    // gets intentThemeId: null back (see getDescRelevanceScore).
-    const themes: IntentTheme[] = withRelevancy && relevancyBudget > 0 && aiReachable && appId
-      ? ((await supabase
-          .from("app_intent_themes")
-          .select("id, label")
-          .eq("app_id", appId)
-          .order("sort_order", { ascending: true })).data ?? []) as IntentTheme[]
-      : [];
-
     // iOS: the search itself stays sequential to stay under Apple's per-IP
     // rate limit, but relevancy scoring (Gemini) doesn't share that
     // constraint — it runs as its own concurrent phase once every term's
@@ -295,7 +272,7 @@ export async function GET(request: NextRequest) {
       entries = await Promise.all(
         baseEntries.map(async ([term, base]) => {
           const scoreThisTerm = withRelevancy && fitsBudget(term);
-          const metrics = await scoreMetrics(term, appName, base, appMeta, scoreThisTerm, aiReachable, themes);
+          const metrics = await scoreMetrics(term, appName, base, appMeta, scoreThisTerm, aiReachable);
           return [term, metrics] as const;
         })
       );
@@ -303,7 +280,7 @@ export async function GET(request: NextRequest) {
       entries = await Promise.all(
         uncached.map(async (term) => {
           const scoreThisTerm = withRelevancy && fitsBudget(term);
-          const metrics = await fetchAndroidMetrics(term, country, appName, storeId, appMeta, scoreThisTerm, aiReachable, supabase, themes);
+          const metrics = await fetchAndroidMetrics(term, country, appName, storeId, appMeta, scoreThisTerm, aiReachable, supabase);
           return [term, metrics] as const;
         })
       );
@@ -317,7 +294,6 @@ export async function GET(request: NextRequest) {
       if (prior.frozen) continue; // still scored in the DB, just shown as "Limit"
       m.relevancy = prior.relevancy;
       m.opportunity = Math.round(Math.sqrt(m.volume * m.chance) * Math.pow(prior.relevancy / 100, 2));
-      m.intentThemeId = m.intentThemeId ?? prior.intentThemeId;
     }
 
     // Both stores already wrote their popularity snapshot (and rankings

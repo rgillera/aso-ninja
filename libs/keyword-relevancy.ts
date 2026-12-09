@@ -5,8 +5,6 @@ import { playLang } from "@/libs/store/play-language";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
-export type IntentTheme = { id: string; label: string };
-
 export type AppMeta = {
   description: string;
   subtitle: string;
@@ -15,7 +13,7 @@ export type AppMeta = {
   embedding: number[] | null;
 };
 
-export type RelevancyResult = { score: number; intentThemeId: string | null };
+export type RelevancyResult = { score: number };
 
 // Moved to a Next-free module so the store worker can bundle it.
 import type { RawIosApp } from "@/libs/store/ios-search";
@@ -69,34 +67,26 @@ async function embeddingDescScore(keyword: string, description: string): Promise
   return Math.max(0, Math.min(100, Math.round((sim - 0.3) / 0.5 * 100)));
 }
 
-type DescScoreResult = { score: number; intentThemeId: string | null };
+type DescScoreResult = { score: number };
 
 // Cache key includes appName/appSubtitle (not just description) — this score
 // now depends on them too, and the simulator calls this repeatedly for the
 // same keyword/description with different hypothetical titles, which must
-// not collide on a stale cached score from a different title. Also includes
-// the theme label set so a mid-flight regeneration of the app's intent
-// themes doesn't serve a stale classification from before it.
-function descScoreCacheKey(keyword: string, appName: string, appSubtitle: string, description: string, themes: IntentTheme[]): string {
-  return `${keyword}|||${appName}|||${appSubtitle}|||${description}|||${themes.map((t) => t.label).join(",")}`;
+// not collide on a stale cached score from a different title.
+function descScoreCacheKey(keyword: string, appName: string, appSubtitle: string, description: string): string {
+  return `${keyword}|||${appName}|||${appSubtitle}|||${description}`;
 }
 
 export async function getDescRelevanceScore(
-  keyword: string, appName: string, appSubtitle: string, description: string, themes: IntentTheme[]
+  keyword: string, appName: string, appSubtitle: string, description: string
 ): Promise<DescScoreResult> {
-  const cacheKey = descScoreCacheKey(keyword, appName, appSubtitle, description, themes);
+  const cacheKey = descScoreCacheKey(keyword, appName, appSubtitle, description);
   if (llmScoreCache.has(cacheKey)) return llmScoreCache.get(cacheKey)!;
   // Fallback context for the embedding-only path (LLM unavailable/unparseable) —
   // same fields the prompt below sees, so the fallback stays consistent with it.
   const context = [appName, appSubtitle, description].filter(Boolean).join(". ");
   try {
-    const intentSection = themes.length
-      ? `\n\nAlso classify the keyword's search intent against this app's theme list: ${JSON.stringify(themes.map((t) => t.label))}. Pick the single best-matching theme label verbatim, or reply "Other" if none reasonably fits.
-
-Reply with exactly two lines:
-Line 1: the integer score.
-Line 2: the matching theme label (verbatim from the list) or "Other".`
-      : `\n\nReply with ONLY a single integer. No explanation, no punctuation, just the number.`;
+    const replySection = `\n\nReply with ONLY a single integer. No explanation, no punctuation, just the number.`;
 
     const collisionSection = collisionNote(findSubstringCollisions(keyword, context));
 
@@ -117,27 +107,20 @@ Rules — apply in order, stop at first match:
 5. If the keyword directly describes a core feature of this app → score 61-80.
 6. If the keyword is exactly what this app is built for → score 81-100.
 
-Critical: score USER INTENT, not category overlap or word overlap. Two apps in the same category can still have very different intents (e.g. "myfitnesspal" typed by someone who wants MyFitnessPal specifically = score 5 for any other app).${intentSection}`;
+Critical: score USER INTENT, not category overlap or word overlap. Two apps in the same category can still have very different intents (e.g. "myfitnesspal" typed by someone who wants MyFitnessPal specifically = score 5 for any other app).${replySection}`;
     const raw = await generateText(prompt, 0);
-    if (!raw) return { score: await embeddingDescScore(keyword, context), intentThemeId: null };
+    if (!raw) return { score: await embeddingDescScore(keyword, context) };
     const lines = raw.trim().split("\n").map((l) => l.trim()).filter(Boolean);
     const num = parseInt(lines[0]?.match(/\d+/)?.[0] ?? "", 10);
-    if (isNaN(num)) return { score: await embeddingDescScore(keyword, context), intentThemeId: null };
+    if (isNaN(num)) return { score: await embeddingDescScore(keyword, context) };
     const score = Math.max(0, Math.min(100, num));
 
-    let intentThemeId: string | null = null;
-    if (themes.length && lines[1]) {
-      const label = lines[1].replace(/^["'-]+|["'-]+$/g, "").trim().toLowerCase();
-      const matched = themes.find((t) => t.label.toLowerCase() === label);
-      intentThemeId = matched?.id ?? null;
-    }
-
-    console.log(`[llm-desc] "${keyword}" → raw="${raw.trim()}" score=${score} intent=${intentThemeId ?? "none"}`);
-    const result: DescScoreResult = { score, intentThemeId };
+    console.log(`[llm-desc] "${keyword}" → raw="${raw.trim()}" score=${score}`);
+    const result: DescScoreResult = { score };
     llmScoreCache.set(cacheKey, result);
     return result;
   } catch {
-    return { score: await embeddingDescScore(keyword, context), intentThemeId: null };
+    return { score: await embeddingDescScore(keyword, context) };
   }
 }
 
@@ -285,19 +268,16 @@ export async function computeRelevancy(
   topTitles: string[],
   appEmbedding: number[] | null,
   appDescription: string | undefined,
-  themes: IntentTheme[],
   developerName?: string,
 ): Promise<RelevancyResult> {
   const appWords = wordTokens(appName);
-  if (!wordTokens(keyword).length || !appWords.length) return { score: 0, intentThemeId: null };
+  if (!wordTokens(keyword).length || !appWords.length) return { score: 0 };
 
-  // Brand keywords aren't classified against the app's feature-intent themes
-  // — there's no meaningful match, so they surface in the "Other" bucket.
   // A keyword built from the developer/publisher name (e.g. "notion labs")
   // is just as much a brand search as one built from the app name itself —
   // the user wants that studio's app, not a generic feature match.
   if (isBrandKeyword(keyword, appName) || (!!developerName && isBrandKeyword(keyword, developerName))) {
-    return { score: 100, intentThemeId: null };
+    return { score: 100 };
   }
 
   // Name/subtitle are always considered (the clearest summary of what the app
@@ -309,13 +289,11 @@ export async function computeRelevancy(
   // 1. Name/subtitle/description relevance (70%) — LLM or embedding
   //    keyword-vs-listing-text. Most reliable signal: directly asks "is this
   //    keyword relevant to this app?" against everything a searcher actually
-  //    sees. Intent theme classification piggybacks on this same LLM call.
+  //    sees.
   let descScore = 0;
-  let intentThemeId: string | null = null;
   if (hasContext) {
-    const result = await getDescRelevanceScore(keyword, appName, appSubtitle ?? "", appDescription ?? "", themes);
+    const result = await getDescRelevanceScore(keyword, appName, appSubtitle ?? "", appDescription ?? "");
     descScore = result.score;
-    intentThemeId = result.intentThemeId;
   }
 
   // 2. Semantic embedding (30%) — keyword vs app embedding + market context.
@@ -334,7 +312,7 @@ export async function computeRelevancy(
 
   const base = blendRelevancy(hasContext, descScore, semanticScore);
   console.log(`[relevancy] "${keyword}" → desc=${descScore} semantic=${semanticScore} hasContext=${hasContext} → ${base}`);
-  return { score: base, intentThemeId };
+  return { score: base };
 }
 
 // ── Batch relevancy (Keyword Inspector) ──────────────────────────────────────
@@ -365,8 +343,8 @@ const BATCH_DESCRIPTION_CHARS = 800;
 // and a single batched embedding call: the Inspector's top search results,
 // where per-app computeRelevancy (one LLM call plus embeddings each) would
 // cost ten times as much. Same 70/30 LLM/embedding blend as computeRelevancy;
-// only the LLM part differs (all apps in one prompt, shortened descriptions,
-// no intent themes), so a score can still land a few points off the same
+// only the LLM part differs (all apps in one prompt, shortened
+// descriptions), so a score can still land a few points off the same
 // app's tracked relevancy. topTitles: the search's top result names, as in
 // computeRelevancy. Unlike computeRelevancy there's no isBrandKeyword
 // shortcut to 100: across competitors it misfires on titles that lead with a

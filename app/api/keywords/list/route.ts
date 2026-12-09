@@ -3,7 +3,7 @@ import { createClient } from "@/libs/supabase/server";
 import { computeShares } from "@/libs/keyword-downloads-apportionment";
 import { getWorkspacePlanState } from "@/features/subscription/actions";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
-import { readKeywordSignals, backfillKeywordSignals, type KeywordSignals } from "@/libs/keyword-signals";
+import { readKeywordSignals, backfillKeywordSignals, recentlyWrittenTerms, type KeywordSignals } from "@/libs/keyword-signals";
 
 export type SavedKeyword = {
   term: string;
@@ -13,7 +13,6 @@ export type SavedKeyword = {
   opportunity: number | null;
   relevancy: number | null;
   rank: number | null;
-  intentThemeId: string | null;
   hasCachedMetrics: boolean;
   // The most recent synced day's real total app downloads (from a connected
   // App Store Connect / Play Console account) apportioned across tracked
@@ -39,6 +38,9 @@ export type SavedKeyword = {
 
 // Room for the one-time signals backfill that runs after the response.
 export const maxDuration = 60;
+
+// An Android keyword whose signals stay empty is re-backfilled at most this often.
+const EMPTY_RETRY_MS = 24 * 60 * 60 * 1000;
 
 // GET /api/keywords/list?appId=...
 // or, for an app previewed but not yet formally tracked (no internal id yet):
@@ -108,7 +110,7 @@ export async function GET(request: NextRequest) {
       .order("added_at", { ascending: true }),
     supabase
       .from("keyword_metrics")
-      .select("keyword_id, volume, diff, chance, opportunity, relevancy, relevancy_scored, relevancy_frozen, rank, intent_theme_id, results")
+      .select("keyword_id, volume, diff, chance, opportunity, relevancy, relevancy_scored, relevancy_frozen, rank, results")
       .eq("app_id", appId),
     supabase
       .from("app_store_connections")
@@ -128,7 +130,7 @@ export async function GET(request: NextRequest) {
   if (akResult.error) return NextResponse.json({ keywords: [] }, { status: 500 });
 
   // Build metrics lookup by keyword_id
-  const metricsMap = new Map<string, { volume: number; diff: number; chance: number; opportunity: number | null; relevancy: number | null; rank: number | null; intentThemeId: string | null; results: number | null }>();
+  const metricsMap = new Map<string, { volume: number; diff: number; chance: number; opportunity: number | null; relevancy: number | null; rank: number | null; results: number | null }>();
   for (const m of metricsResult.data ?? []) {
     metricsMap.set(m.keyword_id, {
       volume:      m.volume,
@@ -144,7 +146,6 @@ export async function GET(request: NextRequest) {
       opportunity: m.relevancy_scored && !m.relevancy_frozen ? m.opportunity : null,
       relevancy:   m.relevancy_scored && !m.relevancy_frozen ? m.relevancy   : null,
       rank:        m.rank ?? null,
-      intentThemeId: m.intent_theme_id ?? null,
       results:     m.results ?? null,
     });
   }
@@ -167,7 +168,6 @@ export async function GET(request: NextRequest) {
         opportunity:      m?.opportunity ?? null,
         relevancy:        m?.relevancy   ?? null,
         rank:             m?.rank        ?? null,
-        intentThemeId:    m?.intentThemeId ?? null,
         results:          m?.results     ?? null,
         hasCachedMetrics: !!m,
         // Per app: the same term can be paused here and active on another
@@ -204,9 +204,16 @@ export async function GET(request: NextRequest) {
     // Capped per load; any left over are picked up on the next load or at
     // their next check.
     // Android rows left empty (no rank data at the time) are retried too:
-    // the backfill can search Google Play for them now.
+    // the backfill can search Google Play for them now. At most once a day
+    // per keyword, so one with no Play results isn't searched on every load.
+    const emptyAndroid = store === "android"
+      ? keywords.filter((k) => !k.frozen && k.signals && k.signals.beatableChecked === 0).map((k) => k.term)
+      : [];
+    const triedToday = emptyAndroid.length
+      ? await recentlyWrittenTerms(supabase, emptyAndroid, store, country, Date.now() - EMPTY_RETRY_MS)
+      : new Set<string>();
     const missing = keywords
-      .filter((k) => !k.frozen && (!k.signals || (store === "android" && k.signals.beatableChecked === 0)))
+      .filter((k) => !k.frozen && (!k.signals || (store === "android" && k.signals.beatableChecked === 0 && !triedToday.has(k.term.toLowerCase().trim()))))
       .map((k) => k.term)
       .slice(0, 150);
     if (missing.length) {

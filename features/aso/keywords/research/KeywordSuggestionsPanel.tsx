@@ -15,6 +15,7 @@ import { KeywordSuggestionCombinations } from "./KeywordSuggestionCombinations";
 import type { CompetitorApp } from "./ManageCompetitorsModal";
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import { usePersistedOpen } from "@/features/dashboard/usePersistedOpen";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 
 type Props = {
   onAddKeyword: (keyword: string) => void;
@@ -27,6 +28,8 @@ type Props = {
   translateToggle: boolean;
   translateLocked?: boolean;
   onTranslateToggle: () => void;
+  /** The keyword list open in the table below; Competitor Gap filters to it. */
+  activeList?: KeywordList | null;
 };
 
 export function KeywordSuggestionsPanel({
@@ -40,6 +43,7 @@ export function KeywordSuggestionsPanel({
   translateToggle,
   translateLocked = false,
   onTranslateToggle,
+  activeList = null,
 }: Props) {
   const planSlug = usePlanSlug();
   const aiLocked = !isPlanAtLeast(planSlug, "pro");
@@ -106,6 +110,7 @@ export function KeywordSuggestionsPanel({
               onCompetitorsChange={onCompetitorsChange}
               translateToggle={translateToggle}
               active={open && activeTab === "Competitor Gap"}
+              activeList={activeList}
             />
           </div>
           <div className={activeTab === "AI Suggestions" ? "" : "hidden"}>

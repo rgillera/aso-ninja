@@ -384,7 +384,7 @@ export const COMPARISON_POSTS: BlogPost[] = [
         items: [
           "Built on your real store data: connect App Store Connect and Google Play Console, and AppASO estimates searches, impressions, and downloads per keyword from your actual totals, not just rank positions.",
           "Relevancy scoring that tells you how well each keyword fits what your app actually does, not just which words are in your listing, and opportunity scoring that combines it with volume and difficulty.",
-          "Deeper research tools: Keyword Inspector for any keyword in any country, AI keyword suggestions, long-tail discovery, intent grouping, and Apple Search Ads and market intelligence on Pro, plus ranked keywords and a keyword simulator on Pro+.",
+          "Deeper research tools: Keyword Inspector for any keyword in any country, AI keyword suggestions, long-tail discovery, and Apple Search Ads and market intelligence on Pro, plus ranked keywords and a keyword simulator on Pro+.",
           "A daily timeline of your app's and competitors' listing changes, so you can tie rank moves to what changed.",
           "Room to grow into a team or studio: unlimited apps from Pro, 4 workspaces with 6 seats each on Pro+, and an Enterprise plan with custom keyword, workspace, and seat limits for publishers and agencies.",
           "A free plan you can stay on, not just a trial: 100 tracked keywords across 2 apps.",

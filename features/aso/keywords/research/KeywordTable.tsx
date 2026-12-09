@@ -26,6 +26,9 @@ import { VolumeHistoryPanel } from "@/features/aso/keywords/performance/VolumeHi
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import { SelectionActionBar } from "@/features/aso/keywords/SelectionActionBar";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
+import { KeywordListSelector, ListDialog, defaultListName } from "./KeywordListSelector";
+import type { KeywordListsState } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 import { ColumnTooltip, HoverTooltip } from "@/features/aso/keywords/ColumnTooltip";
 import { ProLockedHint } from "@/features/aso/keywords/ProLockedHint";
 import { usePlanSlug, useTrialEndsAt } from "@/features/dashboard/PlanContext";
@@ -180,6 +183,8 @@ type Props = {
   /** The "opportunity" and "details" steps of the onboarding coach mark — see TOUR_STEPS in @/features/onboarding/tour. */
   tourStep?: TourStep | null;
   onAdvanceTour?: () => void;
+  /** Keyword lists. `keywords` is already narrowed to the open list. */
+  keywordLists?: { state: KeywordListsState; totalCount: number; countFor: (list: KeywordList) => number; locked: boolean };
 };
 
 type ColumnDef = {
@@ -196,7 +201,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { key: "volume", label: "Volume", defaultVisible: true, tooltip: "Estimated search demand (0–100), based on App Store and Google Play search signals. Higher = more demand. Most precise in larger markets, and best for comparing keywords within the same country." },
   { key: "results", label: "Results", defaultVisible: false, tooltip: "How many apps show up for this keyword. More results = more competition." },
   { key: "diff", label: "Difficulty", defaultVisible: true, tableLabel: "Diff.", tooltip: "How hard it is to rank for this keyword (0–100). Higher = harder." },
-  { key: "beatable", label: "Beatable Spots", tableLabel: "Beatable", isNew: true, defaultVisible: true, tooltip: "How many top-10 apps ranked above yours are easy to outrank: under 5K ratings, under 3.5 stars, no update in a year, or not highly relevant to the keyword. More beatable spots = easier to climb, even when Difficulty is high." },
+  { key: "beatable", label: "Beatable Spots", tableLabel: "Beatable", isNew: true, defaultVisible: false, tooltip: "How many top-10 apps ranked above yours are easy to outrank: under 5K ratings, under 3.5 stars, no update in a year, or not highly relevant to the keyword. More beatable spots = easier to climb, even when Difficulty is high." },
   { key: "chance", label: "Chance", defaultVisible: true, tooltip: "Your likelihood of ranking for this keyword (0–100). Higher = better." },
   { key: "relevancy", label: "Relevancy", defaultVisible: true, smart: true, tooltip: "How well your app serves what people searching this keyword want (0–100), judged on what your app does, not on which words are in your listing. Higher = better fit." },
   { key: "opportunity", label: "Opportunity", defaultVisible: true, smart: true, tooltip: "How valuable this keyword is for your app, combining demand, ranking chance and relevancy. Higher = better." },
@@ -284,6 +289,7 @@ export function KeywordTable({
   inspectedKeyword = null,
   tourStep = null,
   onAdvanceTour = () => {},
+  keywordLists,
 }: Props) {
   const planSlug = usePlanSlug();
   const downloadsLocked = !isPlanAtLeast(planSlug, "pro");
@@ -294,10 +300,20 @@ export function KeywordTable({
   const [pendingBulkAdd, setPendingBulkAdd] = useState<string[] | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Selection holds row indices, which mean nothing in another list.
+  const activeListId = keywordLists?.state.activeList?.id ?? null;
+  const [newListFromSelection, setNewListFromSelection] = useState<string[] | null>(null);
   const [tableFilter, setTableFilter] = useState<"all" | "checked" | "starred">("all");
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
+  // Switching lists: row indices in `selected` mean nothing in the new list.
+  const [shownListId, setShownListId] = useState(activeListId);
+  if (shownListId !== activeListId) {
+    setShownListId(activeListId);
+    setSelected(new Set());
+    setPage(0);
+  }
   // Always starts from the static defaults, not a previously-saved
   // selection — reading localStorage inside the useState initializer would
   // run identically during SSR (where it's unavailable, so it'd silently
@@ -642,6 +658,16 @@ export function KeywordTable({
     downloadCsv(`keywords-${Date.now()}.csv`, headers, data);
   }
 
+  // The list selector's export: every row in the current view (open list,
+  // filters and sort applied), not just the checked ones.
+  function handleExportView() {
+    const headers = ["Keyword", ...visibleColDefs.map((c) => c.label)];
+    const data = displayed.map((row) => [row.keyword, ...visibleColDefs.map((c) => cellValue(c.key, row))]);
+    const listName = keywordLists?.state.activeList?.name;
+    const slug = listName ? listName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
+    downloadCsv(`keywords${slug ? `-${slug}` : ""}-${Date.now()}.csv`, headers, data);
+  }
+
   function renderCell(colKey: string, row: Keyword) {
     switch (colKey) {
       case "volume": return (
@@ -759,7 +785,19 @@ export function KeywordTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm transition-all">
-      <CardHeader title="Tracked keywords" count={keywords.length} />
+      <CardHeader title="Tracked keywords" count={keywords.length}>
+        {keywordLists && (
+          <KeywordListSelector
+            lists={keywordLists.state}
+            totalCount={keywordLists.totalCount}
+            countFor={keywordLists.countFor}
+            onExport={handleExportView}
+            copyTerms={() => displayed.map((k) => k.keyword)}
+            exportLocked={!isPlanAtLeast(planSlug, "basic")}
+            locked={keywordLists.locked}
+          />
+        )}
+      </CardHeader>
 
       {/* Filter toolbar */}
       <div className="flex items-center gap-2 px-4 py-3 border-b border-white/[0.07] light:border-black/[0.08] flex-wrap gap-y-2">
@@ -1231,7 +1269,11 @@ export function KeywordTable({
         {displayed.length === 0 && (
           <div className="py-16 text-center">
             <MagnifyingGlassIcon className="size-8 text-gray-700 light:text-gray-300 mx-auto mb-3" />
-            <p className="text-sm text-gray-600 light:text-gray-400">No keywords yet — add some above.</p>
+            <p className="text-sm text-gray-600 light:text-gray-400">
+              {keywordLists?.state.activeList && keywords.length === 0
+                ? "This list is empty. Add keywords above, or select tracked keywords in All keywords and use Add to list."
+                : "No keywords yet — add some above."}
+            </p>
           </div>
         )}
       </div>
@@ -1272,7 +1314,30 @@ export function KeywordTable({
         onStar={() => onStarSelected(selectedTerms)}
         onExport={handleExportSelected}
         onDelete={handleRemoveSelected}
+        keywordLists={keywordLists && !keywordLists.locked ? {
+          lists: keywordLists.state.lists.filter((l) => l.id !== activeListId),
+          onAdd: (listId) => { keywordLists.state.addTerms(listId, selectedTerms); setSelected(new Set()); },
+          onCreate: () => setNewListFromSelection(selectedTerms),
+          onRemoveFromList: activeListId
+            ? () => { keywordLists.state.removeTerms(activeListId, selectedTerms); setSelected(new Set()); }
+            : undefined,
+        } : undefined}
       />
+
+      {keywordLists && newListFromSelection && (
+        <ListDialog
+          title={`New list with ${newListFromSelection.length} keyword${newListFromSelection.length === 1 ? "" : "s"}`}
+          initialName={defaultListName(keywordLists.state.lists)}
+          initialColor={keywordLists.state.nextColor()}
+          submitLabel="Create list"
+          onCancel={() => setNewListFromSelection(null)}
+          onSubmit={(name, color) => {
+            keywordLists.state.createList(name, color, newListFromSelection);
+            setNewListFromSelection(null);
+            setSelected(new Set());
+          }}
+        />
+      )}
 
       {pendingBulkAdd && (
         <BulkAddConfirmDialog

@@ -20,7 +20,6 @@ import {
   PuzzlePieceIcon,
   ArrowTrendingUpIcon,
   ListBulletIcon,
-  TagIcon,
   TableCellsIcon,
   ChartBarIcon,
   BeakerIcon,
@@ -650,7 +649,6 @@ export function DashboardHeroDemo() {
                 </div>
                 <NavRow icon={DocumentMagnifyingGlassIcon} label="Inspector" />
                 <NavRow icon={PuzzlePieceIcon} label="Long Tail" />
-                <NavRow icon={TagIcon} label="Group by Intent" />
                 <NavRow icon={ListBulletIcon} label="Ranked" />
                 <NavRow icon={BeakerIcon} label="Simulator" />
               </div>

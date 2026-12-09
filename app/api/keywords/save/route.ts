@@ -9,7 +9,6 @@ type MetricsMap = Record<string, {
   volume: number; diff: number; chance: number;
   opportunity: number | null; relevancy: number | null; rank: number | null;
   results?: number | null;
-  intentThemeId?: string | null;
 }>;
 
 // POST /api/keywords/save
@@ -162,10 +161,6 @@ export async function POST(request: NextRequest) {
             relevancy_scored: m.relevancy !== null && m.relevancy !== undefined,
             rank:        m.rank ?? null,
             results:     m.results ?? null,
-            // Undefined (metrics computed before intent classification existed,
-            // e.g. fast-mode or old cache rows) must not stomp a previously
-            // persisted/manually-assigned theme with null on upsert.
-            ...(m.intentThemeId !== undefined ? { intent_theme_id: m.intentThemeId } : {}),
             updated_at:  new Date().toISOString(),
           };
         });

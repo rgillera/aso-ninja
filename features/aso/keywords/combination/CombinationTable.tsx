@@ -20,8 +20,12 @@ import { ProLockedHint } from "@/features/aso/keywords/ProLockedHint";
 import { estimateDailySearches, formatEstimate } from "@/libs/keyword-impressions";
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
-import type { IntentTheme } from "@/features/aso/keywords/intent/types";
 import { GenerateMore } from "./GenerateMore";
+import { CardHeader } from "@/features/dashboard/CardHeader";
+import { downloadCsv } from "@/features/aso/keywords/csvExport";
+import { KeywordListSelector, ListDialog, defaultListName } from "@/features/aso/keywords/research/KeywordListSelector";
+import type { KeywordListsState } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList, KeywordListColor } from "@/features/aso/keywords/lists/types";
 import type { CombinationGroup } from "./types";
 
 type SortKey = "keyword" | "combinations" | "volume" | "difficulty" | "chance";
@@ -43,8 +47,16 @@ type Props = {
   translateToggle: boolean;
   translateLocked?: boolean;
   onTranslateToggle: () => void;
-  intentThemes: IntentTheme[];
-  onAddTermsToIntent: (terms: string[], themeId: string) => void;
+  /** Keyword lists. `groups` and `availableSeeds` are already narrowed to
+   * the open list. Combinations are mostly untracked, so adding to a list
+   * tracks them first (onAddToList / onCreateWithTerms). */
+  keywordLists?: {
+    state: KeywordListsState;
+    totalCount: number;
+    countFor: (list: KeywordList) => number;
+    onAddToList: (listId: string, terms: string[]) => void;
+    onCreateWithTerms: (name: string, color: KeywordListColor, terms: string[]) => void;
+  };
 };
 
 function formatNum(n: number): string {
@@ -75,11 +87,30 @@ function groupAggregates(group: CombinationGroup) {
 
 export function CombinationTable({
   groups, trackedSet, pendingSet, availableSeeds, onAddSeeds, onToggleExpand, onGenerateMore, onAddTerm, onAddTerms, onRemoveGroup, onLiveSearch, store, country,
-  translateToggle, translateLocked = false, onTranslateToggle, intentThemes, onAddTermsToIntent,
+  translateToggle, translateLocked = false, onTranslateToggle, keywordLists,
 }: Props) {
-  const searchesLocked = !isPlanAtLeast(usePlanSlug(), "pro");
+  const planSlug = usePlanSlug();
+  const searchesLocked = !isPlanAtLeast(planSlug, "pro");
   const [seedInput, setSeedInput] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [newListFromSelection, setNewListFromSelection] = useState<string[] | null>(null);
+  // Switching lists clears the selection (its rows may not be shown).
+  const activeListId = keywordLists?.state.activeList?.id ?? null;
+  const [shownListId, setShownListId] = useState(activeListId);
+  if (shownListId !== activeListId) {
+    setShownListId(activeListId);
+    setSelected(new Set());
+  }
+
+  // The list selector's export: every combination in the groups shown.
+  function handleExportView() {
+    const listName = keywordLists?.state.activeList?.name;
+    const slug = listName ? listName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
+    downloadCsv(`long-tail${slug ? `-${slug}` : ""}-${Date.now()}.csv`,
+      ["Seed", "Keyword", "Volume", "Difficulty", "Chance", "Results"],
+      groups.flatMap((g) => g.children.map((c) => [g.seed, c.term, c.volume, c.difficulty ?? "", c.chance ?? "", c.results ?? ""]))
+    );
+  }
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [showAllSeeds, setShowAllSeeds] = useState(false);
@@ -158,6 +189,19 @@ export function CombinationTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
+      {keywordLists && (
+        <CardHeader title="Long tail groups" count={groups.length}>
+          <KeywordListSelector
+            lists={keywordLists.state}
+            totalCount={keywordLists.totalCount}
+            countFor={keywordLists.countFor}
+            onExport={handleExportView}
+            copyTerms={() => groups.flatMap((g) => g.children.map((c) => c.term))}
+            exportLocked={!isPlanAtLeast(planSlug, "basic")}
+          />
+        </CardHeader>
+      )}
+
       {/* Add seed keywords */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-white/[0.07] light:border-black/[0.08]">
         <div className="flex-1 flex items-center rounded-lg bg-[#0a0a0c] light:bg-gray-50 focus-within:ring-indigo-500/40 px-3 py-2 transition-all">
@@ -419,8 +463,14 @@ export function CombinationTable({
         {groups.length === 0 && (
           <div className="py-16 text-center">
             <MagnifyingGlassIcon className="size-8 text-gray-700 light:text-gray-300 mx-auto mb-3" />
-            <p className="text-sm font-medium text-gray-400 light:text-gray-600">No keywords added yet</p>
-            <p className="mt-1 text-xs text-gray-600 light:text-gray-400">Add a seed keyword above to generate long tail combinations.</p>
+            <p className="text-sm font-medium text-gray-400 light:text-gray-600">
+              {keywordLists?.state.activeList ? "No long tail groups for this list yet" : "No keywords added yet"}
+            </p>
+            <p className="mt-1 text-xs text-gray-600 light:text-gray-400">
+              {keywordLists?.state.activeList
+                ? "Pick one of the list's keywords above as a seed to generate combinations."
+                : "Add a seed keyword above to generate long tail combinations."}
+            </p>
           </div>
         )}
       </div>
@@ -431,11 +481,30 @@ export function CombinationTable({
         onClear={() => setSelected(new Set())}
         onCopy={() => navigator.clipboard.writeText([...selected].join(", ")).catch(() => {})}
         onAdd={() => { onAddTerms([...selected]); setSelected(new Set()); }}
-        groupByIntent={{
-          themes: intentThemes,
-          onPick: (themeId) => { onAddTermsToIntent([...selected], themeId); setSelected(new Set()); },
-        }}
+        keywordLists={keywordLists ? {
+          lists: keywordLists.state.lists.filter((l) => l.id !== activeListId),
+          onAdd: (listId) => { keywordLists.onAddToList(listId, [...selected]); setSelected(new Set()); },
+          onCreate: () => setNewListFromSelection([...selected]),
+          onRemoveFromList: activeListId
+            ? () => { keywordLists.state.removeTerms(activeListId, [...selected]); setSelected(new Set()); }
+            : undefined,
+        } : undefined}
       />
+
+      {keywordLists && newListFromSelection && (
+        <ListDialog
+          title={`New list with ${newListFromSelection.length} keyword${newListFromSelection.length === 1 ? "" : "s"}`}
+          initialName={defaultListName(keywordLists.state.lists)}
+          initialColor={keywordLists.state.nextColor()}
+          submitLabel="Create list"
+          onCancel={() => setNewListFromSelection(null)}
+          onSubmit={(name, color) => {
+            keywordLists.onCreateWithTerms(name, color, newListFromSelection);
+            setNewListFromSelection(null);
+            setSelected(new Set());
+          }}
+        />
+      )}
     </div>
   );
 }

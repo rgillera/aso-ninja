@@ -11,6 +11,11 @@ import { VolumeBar, TranslateToggle } from "@/features/aso/keywords/research/ui"
 import { SelectionActionBar } from "@/features/aso/keywords/SelectionActionBar";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
 import { CardHeader } from "@/features/dashboard/CardHeader";
+import { usePlanSlug } from "@/features/dashboard/PlanContext";
+import { isPlanAtLeast } from "@/features/subscription/planTiers";
+import { KeywordListSelector, ListDialog, defaultListName } from "@/features/aso/keywords/research/KeywordListSelector";
+import type { KeywordListsState } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 import {
   DEFAULT_FILTERS, isFiltersDefault, wordCount, rankDelta, formatDate,
   type RankedKeyword, type Filters,
@@ -26,6 +31,16 @@ type Props = {
   translateToggle: boolean;
   translateLocked?: boolean;
   onTranslateToggle: () => void;
+  /** Keyword lists. `keywords` is already narrowed to the open list.
+   * trackFirst: ranked keywords can be untracked, and lists only hold
+   * tracked ones, so this tracks them before they go into a list; false
+   * means it failed (e.g. plan keyword limit). */
+  keywordLists?: {
+    state: KeywordListsState;
+    totalCount: number;
+    countFor: (list: KeywordList) => number;
+    trackFirst: (terms: string[]) => Promise<boolean>;
+  };
 };
 
 const PAGE_SIZE = 25;
@@ -107,10 +122,20 @@ function RangeFields({ min, max, onMin, onMax, cap }: {
 
 export function RankedTable({
   keywords, filtered, filters, onFiltersChange, onViewVolumeHistory, onViewRankHistory,
-  translateToggle, translateLocked = false, onTranslateToggle,
+  translateToggle, translateLocked = false, onTranslateToggle, keywordLists,
 }: Props) {
+  const planSlug = usePlanSlug();
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [newListFromSelection, setNewListFromSelection] = useState<string[] | null>(null);
+  // Switching lists starts from the first page with nothing checked.
+  const activeListId = keywordLists?.state.activeList?.id ?? null;
+  const [shownListId, setShownListId] = useState(activeListId);
+  if (shownListId !== activeListId) {
+    setShownListId(activeListId);
+    setSelected(new Set());
+    setPage(0);
+  }
   const [sortKey, setSortKey] = useState<"rank" | "volume" | "keyword">("rank");
   const [sortAsc, setSortAsc] = useState(true);
   const [translations, setTranslations] = useState<Record<string, string>>({});
@@ -199,6 +224,32 @@ export function RankedTable({
     );
   }
 
+  // The list selector's export: every row in the current view.
+  function handleExportView() {
+    const listName = keywordLists?.state.activeList?.name;
+    const slug = listName ? listName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
+    downloadCsv(`ranked-keywords${slug ? `-${slug}` : ""}.csv`,
+      ["Keyword", "Volume", "Rank", "Prev Rank", "Change", "Date"],
+      filtered.map((k) => [k.term, k.volume ?? "", k.rank, k.prevRank ?? "", rankDelta(k.prevRank, k.rank) ?? "", k.rankDate])
+    );
+  }
+
+  async function addSelectionToList(listId: string) {
+    if (!keywordLists) return;
+    const terms = [...selected];
+    if (!(await keywordLists.trackFirst(terms))) return;
+    keywordLists.state.addTerms(listId, terms);
+    setSelected(new Set());
+  }
+
+  async function createListFromSelection(name: string, color: Parameters<KeywordListsState["createList"]>[1], terms: string[]) {
+    if (!keywordLists) return;
+    setNewListFromSelection(null);
+    if (!(await keywordLists.trackFirst(terms))) return;
+    keywordLists.state.createList(name, color, terms);
+    setSelected(new Set());
+  }
+
   const volumeActive = filters.volumeMin !== DEFAULT_FILTERS.volumeMin || filters.volumeMax !== DEFAULT_FILTERS.volumeMax;
   const rankActive = filters.rankMin !== DEFAULT_FILTERS.rankMin || filters.rankMax !== DEFAULT_FILTERS.rankMax;
 
@@ -213,7 +264,18 @@ export function RankedTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
-      <CardHeader title="Ranked Keywords" count={keywords.length} />
+      <CardHeader title="Ranked Keywords" count={keywords.length}>
+        {keywordLists && (
+          <KeywordListSelector
+            lists={keywordLists.state}
+            totalCount={keywordLists.totalCount}
+            countFor={keywordLists.countFor}
+            onExport={handleExportView}
+            copyTerms={() => sorted.map((k) => k.term)}
+            exportLocked={!isPlanAtLeast(planSlug, "basic")}
+          />
+        )}
+      </CardHeader>
       {/* Filters */}
       <div className="px-4 py-3 border-b border-white/[0.07] light:border-black/[0.08] flex flex-wrap items-center gap-2">
         <Dropdown label={filters.query ? `Keyword: ${filters.query}` : "Keyword"} active={!!filters.query}>
@@ -322,7 +384,11 @@ export function RankedTable({
         {filtered.length === 0 && (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <MagnifyingGlassIcon className="size-8 text-gray-700 light:text-gray-300 mb-3" />
-            <p className="text-sm font-medium text-gray-400 light:text-gray-600">No keywords match your filters</p>
+            <p className="text-sm font-medium text-gray-400 light:text-gray-600">
+              {keywordLists?.state.activeList && keywords.length === 0
+                ? "No keywords in this list rank yet"
+                : "No keywords match your filters"}
+            </p>
             <button onClick={() => onFiltersChange(DEFAULT_FILTERS)} className="mt-2 text-xs text-indigo-400 light:text-indigo-600 hover:text-indigo-300 light:hover:text-indigo-600">
               Clear filters
             </button>
@@ -360,7 +426,26 @@ export function RankedTable({
         onStar={() => {}}
         onExport={handleExport}
         onDelete={() => {}}
+        keywordLists={keywordLists ? {
+          lists: keywordLists.state.lists.filter((l) => l.id !== activeListId),
+          onAdd: addSelectionToList,
+          onCreate: () => setNewListFromSelection([...selected]),
+          onRemoveFromList: activeListId
+            ? () => { keywordLists.state.removeTerms(activeListId, [...selected]); setSelected(new Set()); }
+            : undefined,
+        } : undefined}
       />
+
+      {keywordLists && newListFromSelection && (
+        <ListDialog
+          title={`New list with ${newListFromSelection.length} keyword${newListFromSelection.length === 1 ? "" : "s"}`}
+          initialName={defaultListName(keywordLists.state.lists)}
+          initialColor={keywordLists.state.nextColor()}
+          submitLabel="Create list"
+          onCancel={() => setNewListFromSelection(null)}
+          onSubmit={(name, color) => createListFromSelection(name, color, newListFromSelection)}
+        />
+      )}
     </div>
   );
 }

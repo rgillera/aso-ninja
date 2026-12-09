@@ -16,6 +16,9 @@ import { FeatureLocked } from "@/features/subscription/FeatureLocked";
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import { usePersistedOpen } from "@/features/dashboard/usePersistedOpen";
 import { PerformanceTable } from "./PerformanceTable";
+import { useKeywordLists } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
+import { normalizeTerm } from "@/libs/keyword-term";
 import { RelevancyLimitBanner, useRelevancyPoolExhausted } from "@/features/aso/keywords/RelevancyLimitBanner";
 import { CompetitorsStrip } from "./CompetitorsStrip";
 import { exportPerformanceReport } from "./exportReport";
@@ -114,6 +117,11 @@ export default function KeywordPerformancePage() {
   const addingTermsRef = useRef<Set<string>>(new Set());
   const [saveError, setSaveError] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+
+  // Keyword lists, shared with Keyword Research (same lists, same open list
+  // per app). Pro and up; Free sees a locked selector.
+  const listsLocked = !isPlanAtLeast(planSlug, "pro");
+  const keywordLists = useKeywordLists(activeApp, workspaceId, setSaveError, !listsLocked);
   const { setGuardMessage } = useNavigationGuard();
   useEffect(() => {
     setGuardMessage(pendingAdds > 0 ? "A keyword is still being added. Leaving now may lose it." : null);
@@ -269,7 +277,19 @@ export default function KeywordPerformancePage() {
   // keywords (index.tsx:204) — that's not a user-initiated add, so it
   // shouldn't flip the "+Add" button into its spinner state or warn on
   // navigation away, both of which are about *this* add completing.
-  async function handleAddKeywords(newTerms: string[], { silent = false }: { silent?: boolean } = {}) {
+  // Adds from the page's controls also go into the open list, if any. The
+  // mount-time backfill calls handleAddKeywords directly so it never does.
+  function handleUserAddKeywords(terms: string[]) {
+    const listId = keywordLists.activeList?.id;
+    if (listId) {
+      const tracked = new Set(keywords.map((k) => normalizeTerm(k.term)));
+      const already = terms.map(normalizeTerm).filter((t) => t && tracked.has(t));
+      if (already.length) keywordLists.addTerms(listId, already);
+    }
+    return handleAddKeywords(terms, { listId });
+  }
+
+  async function handleAddKeywords(newTerms: string[], { silent = false, listId }: { silent?: boolean; listId?: string } = {}) {
     // Skips terms already in the table or still being added by another
     // call. The ref, not `keywords`: the mount-time backfill calls this from
     // a stale closure, and a term mid-add has no row until its reserve
@@ -320,6 +340,8 @@ export default function KeywordPerformancePage() {
         release();
         return;
       }
+      // Tracked now, so the list can take them.
+      if (listId) keywordLists.addTerms(listId, newTerms);
     }
 
     const starred = getStarred(activeApp?.id ?? activeApp?.store_id ?? "");
@@ -496,12 +518,14 @@ export default function KeywordPerformancePage() {
 
   function handleRemoveKeyword(term: string) {
     setKeywords((prev) => prev.filter((k) => k.term !== term));
+    keywordLists.forgetTerms([term]);
     persistRemoval([term]);
   }
 
   function handleRemoveSelected(terms: string[]) {
     const removedSet = new Set(terms.map((t) => t.toLowerCase()));
     setKeywords((prev) => prev.filter((k) => !removedSet.has(k.term.toLowerCase())));
+    keywordLists.forgetTerms(terms);
     persistRemoval(terms);
   }
 
@@ -550,6 +574,16 @@ export default function KeywordPerformancePage() {
     () => keywords.filter((k) => !k.loading).map((k) => k.term).sort().map(encodeURIComponent).join(","),
     [keywords]
   );
+
+  // The Search Visibility chart's terms: the open keyword list's, else all.
+  const chartListTerms = keywordLists.activeList?.terms;
+  const chartTerms = useMemo(() => {
+    if (!chartListTerms) return trackedTerms;
+    const inList = new Set(chartListTerms);
+    return keywords
+      .filter((k) => !k.loading && inList.has(normalizeTerm(k.term)))
+      .map((k) => k.term).sort().map(encodeURIComponent).join(",");
+  }, [trackedTerms, chartListTerms, keywords]);
 
   // "Export Report": full month-by-month volume/rank history (not just
   // prev-vs-latest) for every tracked keyword, as an Excel workbook.
@@ -743,8 +777,8 @@ export default function KeywordPerformancePage() {
   // sparse to score fairly.
   const chartAppIdsKey = chartApps.map((a) => a.id).join(",");
   useCoalescedFetch<VisibilityHistoryResult>({
-    enabled: !!activeApp && !!trackedTerms && !!chartAppIdsKey && !isLocked && !visibilityLocked,
-    scope: [activeApp?.store_id ?? activeApp?.id, activeApp?.store, activeApp?.country, activeApp?.created_at, trackedTerms, chartAppIdsKey].join("|"),
+    enabled: !!activeApp && !!chartTerms && !!chartAppIdsKey && !isLocked && !visibilityLocked,
+    scope: [activeApp?.store_id ?? activeApp?.id, activeApp?.store, activeApp?.country, activeApp?.created_at, chartTerms, chartAppIdsKey].join("|"),
     refreshKey: snapshotsRefreshKey,
     load: () => {
       const today = new Date();
@@ -752,7 +786,7 @@ export default function KeywordPerformancePage() {
       const last30 = from30.toISOString().split("T")[0];
       const trackedSince = activeApp?.created_at?.slice(0, 10);
       return postJson("/api/keywords/visibility-history", {
-        terms: trackedTerms.split(",").map(decodeURIComponent),
+        terms: chartTerms.split(",").map(decodeURIComponent),
         appIds: chartAppIdsKey.split(","),
         store: activeApp?.store ?? "ios",
         country: activeApp?.country ?? "us",
@@ -765,10 +799,21 @@ export default function KeywordPerformancePage() {
     onFreshError: () => setVisibility({}),
   });
 
+  // The open list narrows the table (stats, filters, export) and the Search
+  // Visibility chart (chartTerms above).
+  const activeList = keywordLists.activeList;
+  const listKeywords = useMemo(() => {
+    if (!activeList) return keywords;
+    const terms = new Set(activeList.terms);
+    return keywords.filter((k) => terms.has(normalizeTerm(k.term)));
+  }, [keywords, activeList]);
+  const trackedNormalized = new Set(keywords.map((k) => normalizeTerm(k.term)));
+  const countInList = (list: KeywordList) => list.terms.filter((t) => trackedNormalized.has(t)).length;
+
   const filtered = useMemo(() => {
     if (!activeApp) return [];
     const q = filters.query.trim().toLowerCase();
-    return keywords.filter((k) => {
+    return listKeywords.filter((k) => {
       if (q && !k.term.toLowerCase().includes(q)) return false;
       if (k.volume < filters.volumeMin || k.volume > filters.volumeMax) return false;
       if (filters.starredOnly && !k.starred) return false;
@@ -777,7 +822,7 @@ export default function KeywordPerformancePage() {
       if (filters.wordCount !== "all" && wordCount(k.term) !== filters.wordCount) return false;
       return true;
     });
-  }, [keywords, filters, activeApp]);
+  }, [listKeywords, filters, activeApp]);
 
   if (!activeApp) {
     return <NoAppSelected />;
@@ -833,7 +878,7 @@ export default function KeywordPerformancePage() {
       <InspectorSplit
         inspector={inspector}
         trackedTerms={paneTrackedTerms}
-        onTrack={(terms) => handleAddKeywords(terms)}
+        onTrack={handleUserAddKeywords}
         app={activeApp}
         keywords={paneKeywords}
         downloadsConnection={downloadsConnection}
@@ -853,7 +898,7 @@ export default function KeywordPerformancePage() {
         <div className="mx-6 mt-4 mb-4 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
           <CardHeader
             title="Search Visibility"
-            subtitle="Est. impressions per day"
+            subtitle={keywordLists.activeList ? `Est. impressions per day · ${keywordLists.activeList.name}` : "Est. impressions per day"}
             info={`Estimated times a day your app is shown in search results, across your tracked keywords. It goes up when you rank higher, especially for keywords more people search for.${planSlug === "free" ? "" : " Add competitors to see their visibility on the same keywords and compare."}`}
             divider={chartOpen}
           >
@@ -868,12 +913,12 @@ export default function KeywordPerformancePage() {
           {chartOpen && (visibilityLocked ? (
             <LockedVisibilityPreview />
           ) : (
-            <VisibilityScoreChart apps={chartApps} data={visibility} loading={visibilityLoading} competitorsLocked={competitorLinesLocked} />
+            <VisibilityScoreChart apps={chartApps} data={chartTerms ? visibility : {}} loading={visibilityLoading && !!chartTerms} competitorsLocked={competitorLinesLocked} />
           ))}
         </div>
 
         <PerformanceTable
-          keywords={keywords}
+          keywords={listKeywords}
           filtered={filtered}
           appName={activeApp.name}
           appIcon={activeApp.icon_url ?? ""}
@@ -884,7 +929,7 @@ export default function KeywordPerformancePage() {
           snapshots={snapshots}
           snapshotsLoading={showSnapshotsLoading}
           adding={pendingAdds > 0}
-          onAddKeywords={handleAddKeywords}
+          onAddKeywords={handleUserAddKeywords}
           onToggleStar={handleToggleStar}
           onStarSelected={handleStarSelected}
           onRemoveKeyword={handleRemoveKeyword}
@@ -904,6 +949,7 @@ export default function KeywordPerformancePage() {
           onExportReport={handleExportReport}
           exportingReport={exportingReport}
           monthCoverage={coverageIncomplete ? monthCoverage : null}
+          keywordLists={{ state: keywordLists, totalCount: keywords.length, countFor: countInList, locked: listsLocked }}
         />
       </div>
       </InspectorSplit>

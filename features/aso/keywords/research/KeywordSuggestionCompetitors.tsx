@@ -12,6 +12,8 @@ import { KeywordPillSection } from "./KeywordPillSection";
 import { CompetitorsStrip } from "@/features/aso/keywords/performance/CompetitorsStrip";
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast, PLAN_BADGE } from "@/features/subscription/planTiers";
+import { normalizeTerm } from "@/libs/keyword-term";
+import { LIST_DOT, type KeywordList } from "@/features/aso/keywords/lists/types";
 
 type Props = {
   activeApp?: ActiveApp;
@@ -24,6 +26,9 @@ type Props = {
   translateToggle?: boolean;
   /** Whether the Competitors tab is showing. Nothing is fetched until it first is. */
   active: boolean;
+  /** The keyword list open in the table: the buckets show only its keywords
+   * unless "Show all" is picked (for that list, this tab only). */
+  activeList?: KeywordList | null;
 };
 
 
@@ -77,9 +82,14 @@ function tooltipFor(kw: CompetitorKeyword): string | undefined {
 }
 
 export function KeywordSuggestionCompetitors({
-  activeApp, trackedKeywords, competitors, onCompetitorsChange, onAddKeyword, onAddKeywords, onRemoveKeyword, translateToggle, active,
+  activeApp, trackedKeywords, competitors, onCompetitorsChange, onAddKeyword, onAddKeywords, onRemoveKeyword, translateToggle, active, activeList = null,
 }: Props) {
   const planSlug = usePlanSlug();
+  // The list whose filter "Show all" turned off. Opening another list
+  // filters again.
+  const [showAllFor, setShowAllFor] = useState<string | null>(null);
+  const listFilter = activeList && showAllFor !== activeList.id ? activeList : null;
+  const listTerms = listFilter ? new Set(listFilter.terms) : null;
   const [result, setResult] = useState<{ key: string; data: CompetitorKeywordsResult } | null>(null);
   const [translations, setTranslations] = useState<Record<string, string>>({});
   // Terms each section has on screen, so only those get translated.
@@ -222,7 +232,8 @@ export function KeywordSuggestionCompetitors({
     );
   }
 
-  const byBucket = (bucket: GapBucket) => data?.keywords.filter((k) => k.bucket === bucket) ?? [];
+  const byBucket = (bucket: GapBucket) =>
+    data?.keywords.filter((k) => k.bucket === bucket && (!listTerms || listTerms.has(normalizeTerm(k.term)))) ?? [];
   const isLoading = loading || !data;
   // Once loaded, empty buckets are hidden so the list only shows what's there.
   const sections = isLoading ? SECTIONS : SECTIONS.filter((sec) => byBucket(sec.key).length > 0);
@@ -239,10 +250,36 @@ export function KeywordSuggestionCompetitors({
         />
       )}
 
+      {activeList && (
+        <div className="flex items-center gap-2 py-1.5 text-xs text-gray-500">
+          {listFilter ? (
+            <>
+              <span className={`size-2 rounded-full shrink-0 ${LIST_DOT[activeList.color]}`} />
+              <span className="truncate">Showing <span className="font-medium text-gray-300 light:text-gray-700">{activeList.name}</span></span>
+              <span aria-hidden>·</span>
+              <button onClick={() => setShowAllFor(activeList.id)} className="text-indigo-400 light:text-indigo-600 hover:underline">
+                Show all
+              </button>
+            </>
+          ) : (
+            <>
+              <span>Showing all keywords</span>
+              <span aria-hidden>·</span>
+              <button onClick={() => setShowAllFor(null)} className="flex items-center gap-1.5 text-indigo-400 light:text-indigo-600 hover:underline">
+                <span className={`size-2 rounded-full shrink-0 ${LIST_DOT[activeList.color]}`} />
+                Only {activeList.name}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
 
       {sections.length === 0 ? (
         <p className="py-3 text-xs text-gray-600 light:text-gray-400">
-          Nothing here yet. Ranks are recorded for keywords you track, so track some competitor keywords to compare.
+          {listFilter
+            ? `None of the keywords in ${listFilter.name} have competitor ranks yet. Pick Show all to see the full gap.`
+            : "Nothing here yet. Ranks are recorded for keywords you track, so track some competitor keywords to compare."}
         </p>
       ) : (
         sections.map((sec) => (

@@ -10,11 +10,11 @@ import {
   TableCellsIcon,
   TrashIcon,
   PlusCircleIcon,
-  TagIcon,
   LockClosedIcon,
+  MinusCircleIcon,
 } from "@heroicons/react/24/outline";
-import { ThemeMenuButton } from "@/features/aso/keywords/intent/ThemeMenuButton";
-import type { IntentTheme } from "@/features/aso/keywords/intent/types";
+import { AddToListButton } from "@/features/aso/keywords/lists/AddToListButton";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
 
@@ -27,13 +27,12 @@ type Props = {
   onExport?: () => void;
   onDelete?: () => void;
   onAdd?: () => void;
-  // Adds the selection to tracked keywords and assigns it to the picked
-  // intent theme in one step. Omitted (or an empty theme list) hides the
-  // control — there's nothing to group into yet.
-  groupByIntent?: { themes: IntentTheme[]; onPick: (themeId: string) => void };
+  // Keyword lists (Keyword Research): add the selection to a list or a new
+  // one; onRemoveFromList is set while a list is open.
+  keywordLists?: { lists: KeywordList[]; onAdd: (listId: string) => void; onCreate: () => void; onRemoveFromList?: () => void };
 };
 
-export function SelectionActionBar({ count, total, onClear, onCopy, onStar, onExport, onDelete, onAdd, groupByIntent }: Props) {
+export function SelectionActionBar({ count, total, onClear, onCopy, onStar, onExport, onDelete, onAdd, keywordLists }: Props) {
   const [copied, setCopied] = useState(false);
   const planSlug = usePlanSlug();
   const exportLocked = !isPlanAtLeast(planSlug, "basic");
@@ -74,14 +73,23 @@ export function SelectionActionBar({ count, total, onClear, onCopy, onStar, onEx
           Add
         </button>
       )}
-      {groupByIntent && groupByIntent.themes.length > 0 && (
-        <ThemeMenuButton
-          label={<><TagIcon className="size-4" />Group by intent</>}
-          themes={groupByIntent.themes}
-          includeOther={false}
-          onPick={(themeId) => themeId && groupByIntent.onPick(themeId)}
-          buttonClassName="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-indigo-400 light:text-indigo-600 hover:text-indigo-300 light:hover:text-indigo-600 hover:bg-white/[0.06] light:hover:bg-black/[0.05] transition-colors"
+      {keywordLists && (
+        <AddToListButton
+          lists={keywordLists.lists}
+          onPick={keywordLists.onAdd}
+          onCreate={keywordLists.onCreate}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-indigo-400 light:text-indigo-600 hover:text-indigo-300 light:hover:text-indigo-600 hover:bg-white/[0.06] light:hover:bg-black/[0.05] transition-colors"
         />
+      )}
+      {keywordLists?.onRemoveFromList && (
+        <button
+          onClick={keywordLists.onRemoveFromList}
+          title="Remove from this list (stays tracked)"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-gray-400 light:text-gray-600 hover:text-white light:hover:text-gray-900 hover:bg-white/[0.06] light:hover:bg-black/[0.05] transition-colors"
+        >
+          <MinusCircleIcon className="size-4" />
+          Remove from list
+        </button>
       )}
       {onStar && (
         <button

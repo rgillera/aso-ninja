@@ -18,6 +18,13 @@ import { SimulatedCoverageTable } from "./SimulatedCoverageTable";
 import { keywordCoverage, wastedKeywordFieldWords, descriptionDensity, COVERAGE_STRENGTH, KEYWORD_FIELD_LIMIT, DESCRIPTION_LIMIT } from "./coverage";
 import { getKeywordFieldAction, saveKeywordFieldAction } from "./actions";
 import type { SavedKeyword, SimulatorRow } from "./types";
+import type { Coverage } from "./coverage";
+import { CardHeader } from "@/features/dashboard/CardHeader";
+import { downloadCsv } from "@/features/aso/keywords/csvExport";
+import { KeywordListSelector } from "@/features/aso/keywords/research/KeywordListSelector";
+import { useKeywordLists } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
+import { normalizeTerm } from "@/libs/keyword-term";
 
 function NoAppSelected() {
   const resolving = useActiveAppResolving();
@@ -55,6 +62,11 @@ export default function KeywordSimulator() {
   const [downloadsConnection, setDownloadsConnection] = useState<DownloadsConnection | undefined>(undefined);
   const [competitors, setCompetitors] = useState<CompetitorApp[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Keyword lists, shared with the other keyword pages. The open list narrows
+  // the comparison table and its stronger/weaker summary.
+  const keywordLists = useKeywordLists(activeApp, workspaceId, setSaveError, !isLocked);
+  const activeList = keywordLists.activeList;
 
   // The same side pane as Keyword Research (see InspectorSplit), docked here
   // instead of linking to the Inspector page, since leaving would lose the
@@ -227,6 +239,8 @@ export default function KeywordSimulator() {
 
     setSaveError(null);
     if (!(await save())) return;
+    // Tracked from the pane while a list is open: it goes into the list too.
+    if (activeList) keywordLists.addTerms(activeList.id, fresh);
 
     const fastData = await fetchMetrics(true);
     setKeywords((prev) => [
@@ -234,7 +248,6 @@ export default function KeywordSimulator() {
         term,
         volume: 0, diff: 0, chance: 0,
         opportunity: null, relevancy: null, rank: null, results: null,
-        intentThemeId: null,
         hasCachedMetrics: false,
         estimatedDownloads: null,
         frozen: false,
@@ -311,15 +324,20 @@ export default function KeywordSimulator() {
     simulatedDensity: isAndroid ? descriptionDensity(k.term, hypotheticalDescription) : null,
   })), [keywords, originalTitle, storeSubtitle, hypotheticalTitle, hypotheticalSubtitle, currentKeywordField, simulatedKeywordField, isAndroid, storeDescription, hypotheticalDescription]);
 
+  const listTerms = activeList ? new Set(activeList.terms) : null;
+  const shownRows = listTerms ? rows.filter((r) => listTerms.has(normalizeTerm(r.term))) : rows;
+  const trackedNormalized = new Set(keywords.map((k) => normalizeTerm(k.term)));
+  const countInList = (list: KeywordList) => list.terms.filter((t) => trackedNormalized.has(t)).length;
+
   const summary = useMemo(() => {
     let stronger = 0, weaker = 0;
-    for (const r of rows) {
+    for (const r of shownRows) {
       const delta = COVERAGE_STRENGTH[r.simulatedCoverage] - COVERAGE_STRENGTH[r.currentCoverage];
       if (delta > 0) stronger++;
       else if (delta < 0) weaker++;
     }
     return { stronger, weaker };
-  }, [rows]);
+  }, [shownRows]);
 
   if (isLocked) {
     return (
@@ -344,6 +362,19 @@ export default function KeywordSimulator() {
   }
 
   const subtitleLabel = activeApp.store === "android" ? "Short Description" : "Subtitle";
+
+  // The list selector's export: the rows shown, now vs. simulated.
+  function handleExportView() {
+    const label = (c: Coverage) => ({
+      title: "Title", split: `Title + ${subtitleLabel}`, subtitle: subtitleLabel,
+      keywordField: "Keyword field", partial: "Partial", none: "Missing",
+    }[c]);
+    const slug = activeList ? activeList.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "";
+    downloadCsv(`keyword-simulator${slug ? `-${slug}` : ""}-${Date.now()}.csv`,
+      ["Keyword", "Volume", "Rank", "Relevancy", "Now", "Simulated"],
+      shownRows.map((r) => [r.term, r.volume, r.rank ?? "", r.relevancy ?? "", label(r.currentCoverage), label(r.simulatedCoverage)])
+    );
+  }
   const limits = activeApp.store === "android"
     ? { title: 30, subtitle: 80 }
     : { title: 30, subtitle: 30 };
@@ -479,9 +510,23 @@ export default function KeywordSimulator() {
             )}
             <div className="p-6">
               <div className="rounded-2xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
+                {!loadingKeywords && keywords.length > 0 && (
+                  <CardHeader title="Tracked keywords" count={shownRows.length}>
+                    <KeywordListSelector
+                      lists={keywordLists}
+                      totalCount={keywords.length}
+                      countFor={countInList}
+                      onExport={handleExportView}
+                      copyTerms={() => shownRows.map((r) => r.term)}
+                      exportLocked={!isPlanAtLeast(planSlug, "basic")}
+                    />
+                  </CardHeader>
+                )}
                 {loadingKeywords
                   ? <p className="px-5 py-8 text-center text-sm text-gray-600 light:text-gray-400">Loading tracked keywords…</p>
-                  : <SimulatedCoverageTable rows={rows} subtitleLabel={subtitleLabel} hasKeywordField={isIos} hasDescription={isAndroid} onInspect={inspector.selectKeyword} inspectedKeyword={inspector.inspectedKeyword} />}
+                  : activeList && shownRows.length === 0 && rows.length > 0
+                  ? <p className="px-5 py-8 text-center text-sm text-gray-600 light:text-gray-400">This list is empty. Add keywords to it in Keyword Research, or open All keywords.</p>
+                  : <SimulatedCoverageTable rows={shownRows} subtitleLabel={subtitleLabel} hasKeywordField={isIos} hasDescription={isAndroid} onInspect={inspector.selectKeyword} inspectedKeyword={inspector.inspectedKeyword} />}
               </div>
             </div>
           </div>

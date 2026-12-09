@@ -24,6 +24,8 @@ import type { Keyword, DownloadsConnection } from "./types";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
 import type { KeywordSignals } from "@/libs/keyword-beatable";
 import type { CompetitorApp } from "./ManageCompetitorsModal";
+import { useKeywordLists } from "@/features/aso/keywords/lists/useKeywordLists";
+import type { KeywordList } from "@/features/aso/keywords/lists/types";
 
 
 function NoAppSelected() {
@@ -129,6 +131,12 @@ export default function KeywordResearchPage() {
   const [relevancyLimitReached, setRelevancyLimitReached] = useState(false);
   const [relevancyLimitDismissed, setRelevancyLimitDismissed] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Keyword lists: named groups of this app's tracked keywords. The table
+  // shows the open list; "All keywords" (no list) shows everything.
+  // Pro and up (incl. the signup trial); Free sees a locked selector.
+  const listsLocked = !isPlanAtLeast(planSlug, "pro");
+  const keywordLists = useKeywordLists(activeApp, workspaceId, setSaveError, !listsLocked);
   const { setGuardMessage } = useNavigationGuard();
   useEffect(() => {
     setGuardMessage(pendingAdds > 0 ? "A keyword is still being added. Leaving now may lose it." : null);
@@ -304,7 +312,14 @@ export default function KeywordResearchPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeApp?.id, activeApp?.bundle_id, activeApp?.store, activeApp?.country]);
 
-  async function handleAddKeywords(newKeywords: string[]) {
+  // Adds from the page's controls (table input, suggestions, Inspector) also
+  // go into the open list, if any. Internal re-fetches call
+  // handleAddKeywords directly so they never touch a list.
+  function handleUserAddKeywords(newKeywords: string[]) {
+    return handleAddKeywords(newKeywords, keywordLists.activeList?.id);
+  }
+
+  async function handleAddKeywords(newKeywords: string[], listId?: string) {
     // Deduplicate against all tracked keywords including those still loading —
     // excluding loading ones caused a second prepend row for keywords that were
     // loaded from DB with loading:true and then passed to handleAddKeywords.
@@ -314,13 +329,17 @@ export default function KeywordResearchPage() {
     // Normalized first, so the row, the metrics lookup and the save all use
     // the stored form (see normalizeTerm).
     const existing = new Set(keywords.map((k) => normalizeTerm(k.keyword)));
-    const fresh = [...new Set(newKeywords.map(normalizeTerm))].filter((kw) => kw && !existing.has(kw) && !addingTerms.current.has(kw));
+    const normalized = [...new Set(newKeywords.map(normalizeTerm))].filter(Boolean);
+    // Already tracked: only the list needs them.
+    const alreadyTracked = normalized.filter((kw) => existing.has(kw));
+    if (listId && alreadyTracked.length) keywordLists.addTerms(listId, alreadyTracked);
+    const fresh = normalized.filter((kw) => !existing.has(kw) && !addingTerms.current.has(kw));
     if (!fresh.length) return;
     fresh.forEach((kw) => addingTerms.current.add(kw));
-    await addKeywords(fresh).finally(() => fresh.forEach((kw) => addingTerms.current.delete(kw)));
+    await addKeywords(fresh, listId).finally(() => fresh.forEach((kw) => addingTerms.current.delete(kw)));
   }
 
-  async function addKeywords(newKeywords: string[]) {
+  async function addKeywords(newKeywords: string[], listId?: string) {
     const store = activeApp?.store ?? "ios";
     const country = activeApp?.country ?? "us";
 
@@ -354,6 +373,8 @@ export default function KeywordResearchPage() {
         setPendingAdds((n) => n - 1);
         return;
       }
+      // Tracked now, so the list can take them.
+      if (listId) keywordLists.addTerms(listId, newKeywords);
     }
 
     const starred = getStarred(activeApp?.id ?? activeApp?.store_id ?? "");
@@ -625,11 +646,13 @@ export default function KeywordResearchPage() {
     }
   }
 
-  function handleToggleStar(index: number) {
+  // By term: the table indexes into the open list's rows, not `keywords`.
+  function handleToggleStar(term: string | undefined) {
+    if (!term) return;
     const appId = activeApp?.id ?? activeApp?.store_id ?? "";
     setKeywords((prev) =>
-      prev.map((k, i) => {
-        if (i !== index) return k;
+      prev.map((k) => {
+        if (k.keyword !== term) return k;
         const nowStarred = toggleStarred(appId, k.keyword);
         return { ...k, starred: nowStarred };
       })
@@ -664,11 +687,13 @@ export default function KeywordResearchPage() {
   function handleRemoveSelected(terms: string[]) {
     const removedSet = new Set(terms.map((t) => t.toLowerCase()));
     setKeywords((prev) => prev.filter((k) => !removedSet.has(k.keyword.toLowerCase())));
+    keywordLists.forgetTerms(terms);
     persistRemoval(terms);
   }
 
   function handleRemoveKeyword(term: string) {
     setKeywords((prev) => prev.filter((k) => k.keyword.toLowerCase() !== term.toLowerCase()));
+    keywordLists.forgetTerms([term]);
     persistRemoval([term]);
   }
 
@@ -684,6 +709,13 @@ export default function KeywordResearchPage() {
   // Includes rows still loading, so Track flips to "Tracking" the moment
   // the keyword lands in the table.
   const trackedTerms = new Set(keywords.map((k) => k.keyword.toLowerCase()));
+
+  const trackedNormalized = new Set(keywords.map((k) => normalizeTerm(k.keyword)));
+  const countInList = (list: KeywordList) => list.terms.filter((t) => trackedNormalized.has(t)).length;
+  const activeListTerms = keywordLists.activeList ? new Set(keywordLists.activeList.terms) : null;
+  const visibleKeywords = activeListTerms
+    ? keywords.filter((k) => activeListTerms.has(normalizeTerm(k.keyword)))
+    : keywords;
 
   // Rows KeywordTable renders as the amber "Limit" badge (scored after the
   // pool ran out). The metrics flag alone only fires on a fresh add, so on a
@@ -724,7 +756,7 @@ export default function KeywordResearchPage() {
       <InspectorSplit
         inspector={inspector}
         trackedTerms={trackedTerms}
-        onTrack={handleAddKeywords}
+        onTrack={handleUserAddKeywords}
         app={activeApp}
         keywords={keywords}
         downloadsConnection={downloadsConnection}
@@ -741,8 +773,8 @@ export default function KeywordResearchPage() {
       >
         <div className="flex-1 min-w-0 overflow-y-auto">
           <KeywordSuggestionsPanel
-            onAddKeyword={(kw) => handleAddKeywords([kw])}
-            onAddKeywords={handleAddKeywords}
+            onAddKeyword={(kw) => handleUserAddKeywords([kw])}
+            onAddKeywords={handleUserAddKeywords}
             onRemoveKeyword={handleRemoveKeyword}
             activeApp={activeApp}
             trackedKeywords={keywords}
@@ -751,10 +783,11 @@ export default function KeywordResearchPage() {
             translateToggle={translateToggle && !translateLocked}
             translateLocked={translateLocked}
             onTranslateToggle={() => !translateLocked && setTranslateToggle((v) => !v)}
+            activeList={keywordLists.activeList}
           />
 
           <KeywordTable
-            keywords={keywords}
+            keywords={visibleKeywords}
             store={activeApp?.store ?? "ios"}
             country={activeApp?.country ?? "us"}
             downloadsConnection={downloadsConnection}
@@ -762,8 +795,8 @@ export default function KeywordResearchPage() {
             translateLocked={translateLocked}
             onTranslateToggle={() => !translateLocked && setTranslateToggle((v) => !v)}
             adding={pendingAdds > 0}
-            onAddKeywords={handleAddKeywords}
-            onToggleStar={handleToggleStar}
+            onAddKeywords={handleUserAddKeywords}
+            onToggleStar={(i) => handleToggleStar(visibleKeywords[i]?.keyword)}
             onStarSelected={handleStarSelected}
             onRemoveSelected={handleRemoveSelected}
             onRemoveKeyword={handleRemoveKeyword}
@@ -771,6 +804,7 @@ export default function KeywordResearchPage() {
             inspectedKeyword={inspector.inspectedKeyword}
             tourStep={tourStep}
             onAdvanceTour={advanceTour}
+            keywordLists={{ state: keywordLists, totalCount: keywords.length, countFor: countInList, locked: listsLocked }}
           />
         </div>
       </InspectorSplit>

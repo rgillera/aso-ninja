@@ -59,6 +59,28 @@ export async function readKeywordSignals(
   return out;
 }
 
+// Terms whose signals row was written (by a check or a backfill attempt,
+// empty or not) since sinceMs. Lets the list route stop re-backfilling an
+// Android keyword that stays empty: no Play results, or every search failed.
+export async function recentlyWrittenTerms(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, any, any>, terms: string[], store: string, country: string, sinceMs: number,
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const norm = [...new Set(terms.map((t) => t.toLowerCase().trim()).filter(Boolean))];
+  for (let i = 0; i < norm.length; i += 150) {
+    const { data } = await supabase
+      .from("keyword_signals")
+      .select("term")
+      .eq("store", store)
+      .eq("country", country.toLowerCase())
+      .in("term", norm.slice(i, i + 150))
+      .gte("updated_at", new Date(sinceMs).toISOString());
+    for (const r of (data ?? []) as { term: string }[]) out.add(r.term);
+  }
+  return out;
+}
+
 // The Inspector just scored the top results' relevancy for this keyword:
 // keep the scores (merged over older ones) and recount Beatable with
 // relevancy included ("off-target" / "side feature"), from the stored top 10. Returns the new signals, or
