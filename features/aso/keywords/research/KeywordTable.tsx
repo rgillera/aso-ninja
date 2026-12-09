@@ -259,6 +259,13 @@ function ConnectDownloadsCell({ bundleHasCredential, syncError }: { bundleHasCre
   );
 }
 
+function SortIcon({ active, dir }: { active: boolean; dir: "asc" | "desc" }) {
+  if (!active) return <ArrowsUpDownIcon className="size-3 text-gray-700 light:text-gray-300" />;
+  return dir === "asc"
+    ? <ChevronUpIcon className="size-3 text-indigo-400 light:text-indigo-600" />
+    : <ChevronDownIcon className="size-3 text-indigo-400 light:text-indigo-600" />;
+}
+
 export function KeywordTable({
   keywords,
   store,
@@ -319,7 +326,8 @@ export function KeywordTable({
   const [colSearch, setColSearch] = useState("");
   const [volumeHistoryKeyword, setVolumeHistoryKeyword] = useState<string | null>(null);
   const [translations, setTranslations] = useState<Record<string, string>>({});
-  const [translating, setTranslating] = useState(false);
+  // Terms already sent for translation (done or in flight).
+  const requestedTranslations = useRef(new Set<string>());
 
   // Filter state
   const [kwSearch, setKwSearch] = useState("");
@@ -328,11 +336,11 @@ export function KeywordTable({
   const [relevancyFilter, setRelevancyFilter] = useState<"any"|"low"|"medium"|"high">("any");
   const [openFilter, setOpenFilter] = useState<string|null>(null);
   const filterDropdownRef = useRef<HTMLDivElement>(null);
-  const filterPosRef = useRef<{top:number;left:number}|null>(null);
+  const [filterPos, setFilterPos] = useState<{ top: number; left: number } | null>(null);
 
   const colPickerRef = useRef<HTMLDivElement>(null);
   const colPickerMenuRef = useRef<HTMLDivElement>(null);
-  const pickerRectRef = useRef<{ top: number; right: number } | null>(null);
+  const [pickerRect, setPickerRect] = useState<{ top: number; right: number } | null>(null);
 
   // The coach mark's "opportunity" and "details" steps (see TOUR_STEPS in
   // @/features/onboarding/tour and the `tourStep`/`onAdvanceTour` props
@@ -383,9 +391,12 @@ export function KeywordTable({
 
   useEffect(() => {
     if (!translateToggle) return;
-    const terms = keywords.map((k) => k.keyword).filter((t) => !(t in translations));
+    const terms = [...new Set(keywords.map((k) => k.keyword))].filter((t) => !requestedTranslations.current.has(t));
     if (!terms.length) return;
-    setTranslating(true);
+    terms.forEach((t) => requestedTranslations.current.add(t));
+    // Every requested term gets an entry, itself if the API skipped it or
+    // failed, so the spinner below always stops.
+    const untranslated = Object.fromEntries(terms.map((t) => [t, t]));
     fetch("/api/keywords/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -393,17 +404,17 @@ export function KeywordTable({
     })
       .then((r) => r.json())
       .then(({ translations: fresh }: { translations: Record<string, string> }) => {
-        setTranslations((prev) => ({ ...prev, ...fresh }));
+        setTranslations((prev) => ({ ...prev, ...untranslated, ...fresh }));
       })
-      .catch(() => {})
-      .finally(() => setTranslating(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch(() => setTranslations((prev) => ({ ...untranslated, ...prev })));
   }, [translateToggle, keywords]);
+
+  const translating = Boolean(translateToggle) && keywords.some((k) => !(k.keyword in translations));
 
   function toggleFilterDropdown(key: string, e: React.MouseEvent<HTMLButtonElement>) {
     if (openFilter === key) { setOpenFilter(null); return; }
     const r = e.currentTarget.getBoundingClientRect();
-    filterPosRef.current = { top: r.bottom + 6, left: r.left };
+    setFilterPos({ top: r.bottom + 6, left: r.left });
     setOpenFilter(key);
   }
 
@@ -420,7 +431,7 @@ export function KeywordTable({
   function openColPicker() {
     if (colPickerRef.current) {
       const r = colPickerRef.current.getBoundingClientRect();
-      pickerRectRef.current = { top: r.bottom + 6, right: window.innerWidth - r.right };
+      setPickerRect({ top: r.bottom + 6, right: window.innerWidth - r.right });
     }
     setColPickerOpen((v) => !v);
     if (colPickerOpen) setColSearch("");
@@ -444,7 +455,7 @@ export function KeywordTable({
   function toggleCol(key: string) {
     setVisibleCols((prev) => {
       const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
+      if (next.has(key)) next.delete(key); else next.add(key);
       saveVisibleColumns(next);
       return next;
     });
@@ -480,7 +491,7 @@ export function KeywordTable({
   function toggleSelect(i: number) {
     setSelected((prev) => {
       const next = new Set(prev);
-      next.has(i) ? next.delete(i) : next.add(i);
+      if (next.has(i)) next.delete(i); else next.add(i);
       return next;
     });
   }
@@ -500,13 +511,6 @@ export function KeywordTable({
       setSortKey(key);
       setSortDir("desc");
     }
-  }
-
-  function SortIcon({ colKey }: { colKey: string }) {
-    if (sortKey !== colKey) return <ArrowsUpDownIcon className="size-3 text-gray-700 light:text-gray-300" />;
-    return sortDir === "asc"
-      ? <ChevronUpIcon className="size-3 text-indigo-400 light:text-indigo-600" />
-      : <ChevronDownIcon className="size-3 text-indigo-400 light:text-indigo-600" />;
   }
 
   const displayed = useMemo(() => {
@@ -577,9 +581,14 @@ export function KeywordTable({
   // A filter/sort change invalidates whatever page the user was on — jump
   // back to the first page rather than clamping to a now-confusing "last
   // page" of a differently-filtered result.
-  useEffect(() => {
+  // Done during render (React's "adjust state on prop change" pattern)
+  // rather than in an effect, so the stale page never renders.
+  const viewKey = JSON.stringify([tableFilter, kwSearch, volumeFilter, rankFilter, relevancyFilter, sortKey, sortDir]);
+  const [pagedViewKey, setPagedViewKey] = useState(viewKey);
+  if (pagedViewKey !== viewKey) {
+    setPagedViewKey(viewKey);
     setPage(0);
-  }, [tableFilter, kwSearch, volumeFilter, rankFilter, relevancyFilter, sortKey, sortDir]);
+  }
 
   // Clamp rather than reset here — if `keywords` itself shrinks (e.g. a
   // removal) this just settles on the last valid page next render.
@@ -835,10 +844,10 @@ export function KeywordTable({
       </div>
 
       {/* Filter dropdowns (portal) */}
-      {openFilter && filterPosRef.current && createPortal(
+      {openFilter && filterPos && createPortal(
         <div
           ref={filterDropdownRef}
-          style={{ position: "fixed", top: filterPosRef.current.top, left: filterPosRef.current.left, zIndex: 9999 }}
+          style={{ position: "fixed", top: filterPos.top, left: filterPos.left, zIndex: 9999 }}
           className="bg-[#141417] light:bg-white rounded-xl overflow-hidden shadow-2xl"
         >
           {openFilter === "keyword" && (
@@ -945,10 +954,10 @@ export function KeywordTable({
           </button>
         </div>
 
-        {colPickerOpen && pickerRectRef.current && createPortal(
+        {colPickerOpen && pickerRect && createPortal(
           <div
             ref={colPickerMenuRef}
-            style={{ position: "fixed", top: pickerRectRef.current.top, right: pickerRectRef.current.right, zIndex: 9999 }}
+            style={{ position: "fixed", top: pickerRect.top, right: pickerRect.right, zIndex: 9999 }}
             className="w-60 bg-[#141417] light:bg-white rounded-xl overflow-hidden shadow-2xl"
           >
             {/* Search */}
@@ -1079,7 +1088,7 @@ export function KeywordTable({
                   className={`flex items-center gap-1 hover:text-gray-400 light:hover:text-gray-600 transition-colors ${sortKey === "keyword" ? "text-gray-300 light:text-gray-700" : ""}`}
                 >
                   Keywords
-                  <SortIcon colKey="keyword" />
+                  <SortIcon active={sortKey === "keyword"} dir={sortDir} />
                 </button>
               </th>
               {visibleColDefs.map((col) => (
@@ -1099,7 +1108,7 @@ export function KeywordTable({
                       className={`relative flex items-center gap-1 transition-colors ${isSortLocked(col.key) ? "cursor-default" : "hover:text-gray-400 light:hover:text-gray-600"} ${sortKey === col.key ? "text-gray-300 light:text-gray-700" : ""}`}
                     >
                       {col.tableLabel ?? col.label}
-                      {!isSortLocked(col.key) && <SortIcon colKey={col.key} />}
+                      {!isSortLocked(col.key) && <SortIcon active={sortKey === col.key} dir={sortDir} />}
                     </button>
                     <ColumnTooltip text={col.tooltip} />
                   </div>

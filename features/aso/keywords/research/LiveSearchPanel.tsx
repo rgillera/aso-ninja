@@ -347,20 +347,30 @@ export function LiveSearchPanel({ keyword, store, country, onClose, onCompetitor
   // Adding competitors is Pro-only; Free just sees the results.
   const canAddCompetitors = usePlanSlug() !== "free";
 
-  useEffect(() => {
+  // A new search: reset during render (not in an effect) so the old results
+  // never flash under the new keyword.
+  const searchKey = `${keyword}|${store}|${country}`;
+  const [shownKey, setShownKey] = useState(searchKey);
+  if (shownKey !== searchKey) {
+    setShownKey(searchKey);
     setLoading(true);
     setApps([]);
     setError(null);
     setAddedStoreIds(new Set());
     setAddError(null);
+  }
+
+  useEffect(() => {
+    let stale = false;
     // fullDetail: true — this is a one-off, user-facing lookup (not a bulk
     // background rank check), so it's worth the extra per-app Play Store
     // requests to get real Android rating counts instead of always-0.
     fetchLiveSearchResults(keyword, store, country, undefined, true)
       // Rank checks fetch the full search window (see liveSearch.ts); this
       // panel only ever showed the top 20.
-      .then((apps) => { setApps(apps.slice(0, LIVE_SEARCH_DISPLAY_LIMIT)); setLoading(false); })
-      .catch(() => { setError("unavailable"); setLoading(false); });
+      .then((apps) => { if (!stale) { setApps(apps.slice(0, LIVE_SEARCH_DISPLAY_LIMIT)); setLoading(false); } })
+      .catch(() => { if (!stale) { setError("unavailable"); setLoading(false); } });
+    return () => { stale = true; };
   }, [keyword, store, country]);
 
   async function handleAddCompetitor(app: AppSearchResult) {

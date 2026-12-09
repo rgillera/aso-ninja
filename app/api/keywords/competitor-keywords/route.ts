@@ -36,10 +36,16 @@ const EMPTY: CompetitorKeywordsResult = { appName: "", keywords: [], competitorA
 // correctly, alongside plain whitespace-delimited scripts like English.
 const segmenter = new Intl.Segmenter("und", { granularity: "word" });
 
-function wordTokens(text: string): string[] {
-  const tokens: string[] = [];
-  for (const { segment, isWordLike } of segmenter.segment(text.toLowerCase())) {
+// Words in order, with null wherever punctuation separates them, so a phrase
+// never spans "Calorie Counter - MyNetDiary" into "counter mynetdiary". A
+// hyphen inside a word ("low-carb") joins rather than separates.
+const IN_WORD_HYPHEN = /(?<=[\p{L}\p{N}])[-\u2010\u2011](?=[\p{L}\p{N}])/gu;
+
+function wordTokens(text: string): (string | null)[] {
+  const tokens: (string | null)[] = [];
+  for (const { segment, isWordLike } of segmenter.segment(text.toLowerCase().replace(IN_WORD_HYPHEN, " "))) {
     if (isWordLike) tokens.push(segment);
+    else if (segment.trim()) tokens.push(null);
   }
   return tokens;
 }
@@ -49,20 +55,36 @@ function wordTokens(text: string): string[] {
 // keyword is typed and stored; a space would never match rank history.
 const NO_SPACE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-function extractTerms(text: string): string[] {
-  const words = wordTokens(text);
-  const singles = [...new Set(words.filter((w) => w.length >= 2 && !ALL_STOP_WORDS.has(w)))];
+// Links and emails in descriptions would otherwise tokenize into "https",
+// "www", "com" and domain names.
+const LINK_OR_EMAIL = /\bhttps?:\/\/\S+|\bwww\.\S+|\S+@\S+\.\S+/gi;
+const NUMBER_ONLY = /^\p{N}+$/u;
+
+function isKeywordWord(w: string): boolean {
+  return w.length >= 2 && !ALL_STOP_WORDS.has(w) && !NUMBER_ONLY.test(w);
+}
+
+// Single words and two-word phrases separately: a phrase in a no-space script
+// has no space in it, so it can't be told apart from a word afterwards.
+function extractTermParts(text: string): { singles: string[]; bigrams: string[] } {
+  const words = wordTokens(text.replace(LINK_OR_EMAIL, " "));
+  const singles = [...new Set(words.filter((w): w is string => w != null && isKeywordWord(w)))];
 
   const bigrams: string[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < words.length - 1; i++) {
     const a = words[i], b = words[i + 1];
-    if (a.length >= 2 && !ALL_STOP_WORDS.has(a) && b.length >= 2 && !ALL_STOP_WORDS.has(b)) {
+    if (a != null && b != null && isKeywordWord(a) && isKeywordWord(b)) {
       const pair = NO_SPACE_SCRIPT.test(a) && NO_SPACE_SCRIPT.test(b) ? a + b : `${a} ${b}`;
       if (!seen.has(pair)) { seen.add(pair); bigrams.push(pair); }
     }
   }
 
+  return { singles, bigrams };
+}
+
+function extractTerms(text: string): string[] {
+  const { singles, bigrams } = extractTermParts(text);
   return [...singles, ...bigrams];
 }
 
@@ -73,6 +95,17 @@ const TOP_10 = 10;
 // uncapped list bloats the snapshot query, the response, and translation.
 const RANKED_MAX_POSITION = 50;
 const RANKED_MAX_TERMS = 200;
+
+// "Competitors target these" (the unchecked bucket): listing words nobody
+// has a rank for yet. A word counts for more the more prominently each
+// competitor places it, and only the strongest are returned: descriptions
+// alone produce hundreds of words, most of them noise.
+const FIELD_WEIGHT = { title: 3, subtitle: 2, description: 1 } as const;
+const UNCHECKED_MAX_TERMS = 50;
+// Of those, at most this many phrases that appear only in descriptions.
+// Description-only single words are left out: they're mostly filler
+// ("better", "built", "ad") and press quotes ("forbes").
+const UNCHECKED_MAX_DESCRIPTION_ONLY = 20;
 
 type RankedSummary = { keywords?: { term: string; rank: number }[] } | null;
 type SnapshotRow = { keyword: string; recorded_on: string; app_id: string; position: number | null };
@@ -127,13 +160,31 @@ export async function GET(request: NextRequest) {
   if (!competitors.length) return NextResponse.json({ appName, keywords: [], competitorApps: [] });
   const nameById = new Map(competitors.map(({ id, data }) => [id, data.name ?? id]));
 
-  // 2. Extract keywords from each competitor's full metadata (title + subtitle + description)
+  // 2. Extract keywords from each competitor's metadata, field by field, so
+  // each term carries how prominently competitors use it: per competitor,
+  // the weight of the most prominent field it appears in, summed.
   const usedBy = new Map<string, Set<string>>(); // term → competitor app names
+  const prominence = new Map<string, number>(); // term → summed field weight
+  const inHeadline = new Set<string>(); // terms some competitor has in its title or subtitle
+  const phrases = new Set<string>(); // two-word terms
   for (const { data } of competitors) {
     const name = data.name ?? "";
-    for (const term of extractTerms(`${name} ${data.subtitle} ${data.description}`)) {
+    const weightHere = new Map<string, number>();
+    const fields: [keyof typeof FIELD_WEIGHT, string][] = [
+      ["title", name], ["subtitle", data.subtitle ?? ""], ["description", data.description ?? ""],
+    ];
+    for (const [field, text] of fields) {
+      const { singles, bigrams } = extractTermParts(text);
+      bigrams.forEach((t) => phrases.add(t));
+      for (const term of [...singles, ...bigrams]) {
+        weightHere.set(term, Math.max(weightHere.get(term) ?? 0, FIELD_WEIGHT[field]));
+        if (field !== "description") inHeadline.add(term);
+      }
+    }
+    for (const [term, weight] of weightHere) {
       if (!usedBy.has(term)) usedBy.set(term, new Set());
       usedBy.get(term)!.add(name);
+      prominence.set(term, (prominence.get(term) ?? 0) + weight);
     }
   }
 
@@ -189,8 +240,11 @@ export async function GET(request: NextRequest) {
       bucket = "yours";
     } else {
       // No ranks for anyone: only worth suggesting if it's a competitor
-      // listing word we don't already use ourselves.
+      // listing word we don't already use ourselves. With two or more
+      // competitors, a word only one of them mentions, and only in its
+      // description, is dropped as noise (press quotes, feature prose).
       if (!usedBy.has(term) || ownTerms.has(term)) continue;
+      if (competitors.length > 1 && !inHeadline.has(term) && usedBy.get(term)!.size < 2) continue;
       bucket = "unchecked";
     }
 
@@ -211,7 +265,23 @@ export async function GET(request: NextRequest) {
     || a.term.localeCompare(b.term)
   );
 
+  // 6. Keep only the strongest unchecked words. Title and subtitle words
+  // first: they're what competitors chose to lead with. Then a few phrases
+  // they share in descriptions. Within each, most prominent, then most
+  // competitors, then volume (the sort above).
+  const byStrength = (a: CompetitorKeyword, b: CompetitorKeyword) =>
+    (prominence.get(b.term) ?? 0) - (prominence.get(a.term) ?? 0)
+    || b.competitors.length - a.competitors.length;
+  const uncheckedAll = keywords.filter((k) => k.bucket === "unchecked");
+  const headline = uncheckedAll.filter((k) => inHeadline.has(k.term)).sort(byStrength);
+  const descriptionOnly = uncheckedAll
+    .filter((k) => !inHeadline.has(k.term) && phrases.has(k.term))
+    .sort(byStrength)
+    .slice(0, UNCHECKED_MAX_DESCRIPTION_ONLY);
+  const unchecked = [...headline, ...descriptionOnly].slice(0, UNCHECKED_MAX_TERMS);
+  const result = [...keywords.filter((k) => k.bucket !== "unchecked"), ...unchecked];
+
   const competitorApps = competitors.map(({ data }) => ({ name: data.name ?? "", icon: "" }));
 
-  return NextResponse.json({ appName, keywords, competitorApps } satisfies CompetitorKeywordsResult);
+  return NextResponse.json({ appName, keywords: result, competitorApps } satisfies CompetitorKeywordsResult);
 }

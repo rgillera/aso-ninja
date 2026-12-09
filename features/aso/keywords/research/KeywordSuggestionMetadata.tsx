@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { PlusIcon, CheckIcon, MinusIcon } from "@heroicons/react/24/outline";
 import type { ActiveApp } from "@/features/dashboard/ActiveAppContext";
 import type { Keyword } from "./types";
@@ -161,25 +161,38 @@ function MetadataSection({
 }
 
 export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKeyword, onAddKeywords, onRemoveKeyword, translateToggle }: Props) {
+  const metaKey = activeApp?.store_id ? `${activeApp.store_id}|${activeApp.store}|${activeApp.country}` : null;
   const [data, setData] = useState<AppMetadataResult | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(metaKey));
   const [descKeywords, setDescKeywords] = useState<MetadataKeyword[]>([]);
   const [hasMoreDesc, setHasMoreDesc] = useState(false);
   const [descTotal, setDescTotal] = useState(0);
   const [descOffset, setDescOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [translations, setTranslations] = useState<Record<string, string>>({});
-  const [translating, setTranslating] = useState(false);
+  // Terms already sent for translation (done or in flight).
+  const requestedTranslations = useRef(new Set<string>());
 
-  const fetchMetadata = async (storeId: string, store: string, country: string, offset: number, append: boolean) => {
+  // A different app: clear the old app's keywords during render (not in an
+  // effect) so they never flash, and show the loading state until the fetch
+  // below lands.
+  const [shownKey, setShownKey] = useState(metaKey);
+  if (shownKey !== metaKey) {
+    setShownKey(metaKey);
+    setLoading(Boolean(metaKey));
+    setData(null);
+    setDescKeywords([]);
+    setHasMoreDesc(false);
+    setDescTotal(0);
+    setDescOffset(0);
+  }
+
+  const fetchMetadata = (storeId: string, store: string, country: string, offset: number) => {
     const params = new URLSearchParams({ storeId, store, country, descOffset: String(offset) });
-    const d: AppMetadataResult = await fetch(`/api/keywords/app-metadata?${params}`).then((r) => r.json());
-    if (!append) {
-      setData(d);
-      setDescKeywords(d.descriptionKeywords);
-    } else {
-      setDescKeywords((prev) => [...prev, ...d.descriptionKeywords]);
-    }
+    return fetch(`/api/keywords/app-metadata?${params}`).then((r) => r.json() as Promise<AppMetadataResult>);
+  };
+
+  const applyPage = (d: AppMetadataResult, offset: number) => {
     setHasMoreDesc(d.hasMoreDesc);
     setDescTotal(d.descTotal);
     setDescOffset(offset);
@@ -187,23 +200,28 @@ export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKey
 
   useEffect(() => {
     if (!activeApp?.store_id) return;
-    setLoading(true);
-    setData(null);
-    setDescKeywords([]);
-    setHasMoreDesc(false);
-    setDescTotal(0);
-    setDescOffset(0);
-    fetchMetadata(activeApp.store_id, activeApp.store ?? "ios", activeApp.country ?? "us", 0, false)
+    let stale = false;
+    fetchMetadata(activeApp.store_id, activeApp.store ?? "ios", activeApp.country ?? "us", 0)
+      .then((d) => {
+        if (stale) return;
+        setData(d);
+        setDescKeywords(d.descriptionKeywords);
+        applyPage(d, 0);
+      })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      .finally(() => { if (!stale) setLoading(false); });
+    return () => { stale = true; };
   }, [activeApp?.store_id, activeApp?.store, activeApp?.country]);
 
   const handleLoadMore = () => {
     if (!activeApp?.store_id || loadingMore) return;
     setLoadingMore(true);
     const nextOffset = descOffset + 20;
-    fetchMetadata(activeApp.store_id, activeApp.store ?? "ios", activeApp.country ?? "us", nextOffset, true)
+    fetchMetadata(activeApp.store_id, activeApp.store ?? "ios", activeApp.country ?? "us", nextOffset)
+      .then((d) => {
+        setDescKeywords((prev) => [...prev, ...d.descriptionKeywords]);
+        applyPage(d, nextOffset);
+      })
       .catch(() => {})
       .finally(() => setLoadingMore(false));
   };
@@ -215,9 +233,12 @@ export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKey
       ...(data?.subtitleKeywords ?? []),
       ...descKeywords,
     ].map((k) => k.term);
-    const terms = [...new Set(allTerms)].filter((t) => !(t in translations));
+    const terms = [...new Set(allTerms)].filter((t) => !requestedTranslations.current.has(t));
     if (!terms.length) return;
-    setTranslating(true);
+    terms.forEach((t) => requestedTranslations.current.add(t));
+    // Every requested term gets an entry, itself if the API skipped it or
+    // failed, so its loading shimmer always ends.
+    const untranslated = Object.fromEntries(terms.map((t) => [t, t]));
     fetch("/api/keywords/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -225,11 +246,9 @@ export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKey
     })
       .then((r) => r.json())
       .then(({ translations: fresh }: { translations: Record<string, string> }) => {
-        setTranslations((prev) => ({ ...prev, ...fresh }));
+        setTranslations((prev) => ({ ...prev, ...untranslated, ...fresh }));
       })
-      .catch(() => {})
-      .finally(() => setTranslating(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch(() => setTranslations((prev) => ({ ...untranslated, ...prev })));
   }, [translateToggle, data, descKeywords]);
 
   const trackedSet = new Set(trackedKeywords.map((k) => k.keyword.toLowerCase()));
@@ -251,7 +270,7 @@ export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKey
         onRemove={onRemoveKeyword}
         onAddAll={onAddKeywords}
         translations={translateToggle ? translations : undefined}
-        translating={translateToggle && translating}
+        translating={translateToggle}
       />
       <MetadataSection
         label={subtitleLabel}
@@ -262,7 +281,7 @@ export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKey
         onRemove={onRemoveKeyword}
         onAddAll={onAddKeywords}
         translations={translateToggle ? translations : undefined}
-        translating={translateToggle && translating}
+        translating={translateToggle}
       />
       <MetadataSection
         label="Description Keywords"
@@ -274,7 +293,7 @@ export function KeywordSuggestionMetadata({ activeApp, trackedKeywords, onAddKey
         onLoadMore={hasMoreDesc ? handleLoadMore : undefined}
         loadingMore={loadingMore}
         loadMoreCount={Math.min(20, Math.max(0, descTotal - descKeywords.length))}
-        translating={translateToggle && translating}
+        translating={translateToggle}
         translations={translateToggle ? translations : undefined}
       />
     </div>

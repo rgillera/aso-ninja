@@ -99,14 +99,23 @@ export function VolumeHistoryPanel({ keyword, store, country, onClose }: Props) 
   const [data, setData] = useState<Snapshot[] | null>(null);
   const [error, setError] = useState(false);
 
-  useEffect(() => {
+  // A different keyword: clear during render so the old chart never flashes.
+  const queryKey = `${keyword}|${store}|${country}`;
+  const [shownKey, setShownKey] = useState(queryKey);
+  if (shownKey !== queryKey) {
+    setShownKey(queryKey);
     setData(null);
     setError(false);
+  }
+
+  useEffect(() => {
+    let stale = false;
     const params = new URLSearchParams({ term: keyword, store, country, days: "90" });
     fetch(`/api/keywords/popularity?${params}`)
       .then((r) => r.json())
-      .then((d: Snapshot[]) => setData(d))
-      .catch(() => setError(true));
+      .then((d: Snapshot[]) => { if (!stale) setData(d); })
+      .catch(() => { if (!stale) setError(true); });
+    return () => { stale = true; };
   }, [keyword, store, country]);
 
   return createPortal(

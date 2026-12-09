@@ -29,7 +29,8 @@ type Props = {
 
 // The keyword gap buckets (see the "Competitor & keyword gap research"
 // playbook lesson), most actionable first: new keywords to add, ones to
-// strengthen, listing words with no ranks yet, then the ones already held.
+// strengthen, the words competitors target that have no ranks yet, then the
+// ones already held.
 // Dot classes are spelled out in full so Tailwind picks them up.
 const SECTIONS: { key: GapBucket; label: string; hint: string; dot: string }[] = [
   {
@@ -46,8 +47,8 @@ const SECTIONS: { key: GapBucket; label: string; hint: string; dot: string }[] =
   },
   {
     key: "unchecked",
-    label: "No rank data yet",
-    hint: "Words from competitor listings that nobody has a recorded rank for. Track one to record ranks, then refresh.",
+    label: "Competitors target these",
+    hint: "The words competitors lead with in their titles and subtitles, or share in their descriptions, strongest first. Nobody has a rank for them yet: track the relevant ones to see where everyone ranks, then refresh.",
     dot: "bg-gray-500 light:bg-gray-400",
   },
   {
@@ -64,15 +65,7 @@ const SECTIONS: { key: GapBucket; label: string; hint: string; dot: string }[] =
   },
 ];
 
-// The rank shown after the keyword: yours where you have one, otherwise the
-// best competitor rank (the gap section), marked so it isn't read as yours.
-function rankMeta(kw: CompetitorKeyword): string | undefined {
-  if (kw.ourRank != null) return `#${kw.ourRank}`;
-  if (kw.competitorRanks.length) return `them #${kw.competitorRanks[0].rank}`;
-  return undefined;
-}
-
-// Full rank detail lives in the pill's hover text so the list stays scannable.
+// Rank detail lives in the pill's hover text so the list stays scannable.
 function tooltipFor(kw: CompetitorKeyword): string | undefined {
   if (kw.bucket === "unchecked") {
     return kw.competitors.length ? `Used by: ${kw.competitors.join(", ")}` : undefined;
@@ -277,7 +270,6 @@ export function KeywordSuggestionCompetitors({
             onRemove={onRemoveKeyword}
             onAddAll={onAddKeywords}
             tooltipFor={tooltipFor}
-            metaFor={rankMeta}
             translations={translateToggle ? translations : undefined}
             translating={translateToggle}
             onVisibleChange={(terms) => setVisibleTerms((prev) => ({ ...prev, [sec.key]: terms }))}
