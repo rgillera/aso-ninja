@@ -21,9 +21,8 @@ gets its own IP and its own Apple rate limit (~20 requests/min).
   search serves all apps tracking it).
 - Each worker runs an iOS lane and an Android lane. Jobs are claimed with
   `claim_store_jobs` (`SKIP LOCKED`), so workers never take the same job.
-- The per-keyword work is `libs/jobs/refresh-keyword.ts`, the same code the
-  Vercel `refresh-keywords` cron runs. That cron stays as a fallback: once a term
-  has today's rank it isn't stale, so the cron skips it.
+- The per-keyword work is `libs/jobs/refresh-keyword.ts`, which is also what
+  the inspect and performance-report routes use for on-demand checks.
 - On an Apple 403 the iOS lane hands its batch back and pauses (60s, doubling,
   max 15 min). Failures go to `keyword_refresh_failures` (same backoff as before),
   and today's failed keyword jobs are requeued after 2h, up to 3 tries a day.

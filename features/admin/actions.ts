@@ -6,9 +6,9 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { IMPERSONATION_COOKIE, type Impersonation } from "@/libs/admin/impersonation";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
-import { searchIosLive, type RawIosApp } from "@/libs/keyword-relevancy";
+import { searchIosLive } from "@/libs/keyword-relevancy";
 import { resolveIosVolume, resolveAndroidVolume } from "@/libs/keyword-autocomplete";
-import { recomputeOpportunity, computeAndroidTitleVolume, difficultyFromRatings } from "@/libs/keyword-volume";
+import { recomputeOpportunity, computeIosVolumeAndDiff, computeAndroidTitleVolume, androidTop5Difficulty } from "@/libs/keyword-volume";
 import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import { persistIpadRank } from "@/libs/store/ipad-only";
@@ -174,56 +174,6 @@ export async function searchAppsAction(query: string, store: "ios" | "android" |
     .sort((a, b) => a.name.localeCompare(b.name) || a.store.localeCompare(b.store) || a.country.localeCompare(b.country));
 }
 
-// Mirrors computeIosVolumeAndDiff in app/api/cron/refresh-keywords/route.ts —
-// duplicated rather than imported since that function is module-private, and
-// this admin action deliberately follows the cron's formula (the ongoing
-// writer of these same shared tables) rather than the live metrics route's
-// slightly different one.
-function computeIosVolumeAndDiff(apps: RawIosApp[], term: string) {
-  const kwTokens = term.split(/\s+/).filter(Boolean);
-  const titleApps = apps.filter((a) => kwTokens.every((w) => a.trackName.toLowerCase().includes(w)));
-  const avgTitleRatings = titleApps.length === 0
-    ? 0
-    : titleApps.reduce((s, a) => s + a.userRatingCount, 0) / titleApps.length;
-  const volume = avgTitleRatings < 1_000
-    ? 5
-    : Math.min(Math.round((Math.log10(avgTitleRatings) / Math.log10(10_000_000)) * 100), 100);
-
-  const top5 = apps.slice(0, 5);
-  const avgRatings = top5.length > 0 ? top5.reduce((s, r) => s + r.userRatingCount, 0) / top5.length : 0;
-  const diff = avgRatings < 10
-    ? 0
-    : Math.min(Math.round((Math.log10(avgRatings) / Math.log10(10_000_000)) * 100), 100);
-
-  return { volume, diff };
-}
-
-// Mirrors the android branch of app/api/cron/refresh-keywords/route.ts.
-// Plain search() results never carry ratings/reviews (only score/scoreText),
-// so the top 5's rating counts come from per-app detail lookups, same as the
-// cron. A failed lookup is null and left out of the average rather than
-// counted as 0 ratings, which would drag diff down for no real reason.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function computeAndroidVolumeAndDiff(api: any, apps: any[], term: string, country: string) {
-  const volume = computeAndroidTitleVolume(apps, term);
-
-  const top5RatingCounts = await Promise.all(
-    apps.slice(0, 5).map(async (r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-      try {
-        const full: any = await api.app({ appId: r.appId, country, lang: playLang(country) }); // eslint-disable-line @typescript-eslint/no-explicit-any
-        return (full?.ratings ?? full?.reviews ?? 0) as number;
-      } catch {
-        return null;
-      }
-    })
-  );
-  const resolved = top5RatingCounts.filter((n): n is number => n !== null);
-  const avgRatings = resolved.length > 0 ? resolved.reduce((s, n) => s + n, 0) / resolved.length : 0;
-  const diff = difficultyFromRatings(avgRatings);
-
-  return { volume, diff };
-}
-
 // Refreshes keyword_metrics.rank/chance/volume (the per-app "current" cache)
 // for every app already tracking this term/store/country, using the result
 // names and volume this refresh just computed — same logic the cron uses via
@@ -336,8 +286,8 @@ export async function refreshKeywordAction(term: string, store: "ios" | "android
     return { ok: false, error: "Google Play search failed." };
   }
 
-  const { volume: titleVolume, diff } = await computeAndroidVolumeAndDiff(api, apps, normTerm, countryLower);
-  const volume = await resolveAndroidVolume(admin, normTerm, countryLower, titleVolume, { fresh: true });
+  const { diff } = await androidTop5Difficulty(api, apps, countryLower);
+  const volume = await resolveAndroidVolume(admin, normTerm, countryLower, computeAndroidTitleVolume(apps, normTerm), { fresh: true });
 
   await admin.from("keyword_volume_history").upsert(
     { term: normTerm, store: "android", country: countryLower, score: volume, diff, recorded_on: today },

@@ -1,8 +1,10 @@
+import { playLang } from "@/libs/store/play-language";
+
 // Shared by every path that scores a live iOS search result set for a
 // keyword: how many ratings do apps whose *title* actually contains this
 // keyword have (log-scaled into a 0-100 "volume" score), and how
 // competitive the top 5 results are ("diff"). Kept in one place so the
-// refresh cron (app/api/cron/refresh-keywords) and an on-demand check
+// store worker's refresh (libs/jobs/refresh-keyword.ts) and an on-demand check
 // (app/api/keywords/performance-report) always score a keyword identically,
 // whichever path happens to be the one that checks it.
 export type RawStoreApp = { trackId: number; trackName: string; userRatingCount: number };
@@ -52,6 +54,32 @@ export function computeAndroidTitleVolume(apps: any[], term: string) {
   const resultCountScore = Math.min(Math.round((apps.length / 100) * 100), 100);
   const titleMatchScore  = Math.min(Math.round((titleMatches / 30) * 100), 100);
   return Math.round(resultCountScore * 0.3 + titleMatchScore * 0.7);
+}
+
+export type AndroidTopDetail = { ratings: number; updated: number | null };
+
+// Android difficulty from the top 5 results. Plain search() results never
+// carry ratings/reviews (only score/scoreText); those only come back from the
+// full app-detail lookup, so it's fetched for just the top 5. A failed lookup
+// (transient error, rate limit) is null and left out of the average rather
+// than counted as 0 ratings, which would drag diff down for reasons unrelated
+// to competition. The same lookup gives the update date, for Beatable spots.
+// resolvedCount is 0 when every lookup failed: diff then says nothing.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function androidTop5Difficulty(api: any, apps: any[], country: string) {
+  const details: (AndroidTopDetail | null)[] = await Promise.all(
+    apps.slice(0, 5).map(async (r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      try {
+        const full: any = await api.app({ appId: r.appId, country: country.toLowerCase(), lang: playLang(country) }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        return { ratings: (full?.ratings ?? full?.reviews ?? 0) as number, updated: typeof full?.updated === "number" ? full.updated as number : null };
+      } catch {
+        return null;
+      }
+    })
+  );
+  const resolved = details.filter((d): d is AndroidTopDetail => d !== null).map((d) => d.ratings);
+  const avgRatings = resolved.length > 0 ? resolved.reduce((s, n) => s + n, 0) / resolved.length : 0;
+  return { details, diff: difficultyFromRatings(avgRatings), resolvedCount: resolved.length };
 }
 
 // Opportunity for a keyword_metrics row whose volume/chance just changed,

@@ -30,7 +30,7 @@ export async function GET(req: Request) {
 
   // Per-item try/catch so one bad connection (expired credential, provider
   // outage) can't starve the rest of the run — same shape as
-  // app/api/cron/refresh-keywords/route.ts.
+  // the store worker's keyword loop (worker/index.ts).
   for (const { app_id } of due) {
     try {
       const result = await syncAppDownloads(app_id, supabase);

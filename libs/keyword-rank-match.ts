@@ -1,5 +1,5 @@
-// Shared by the live /api/keywords/metrics route and the refresh-keywords
-// cron so both compute "our app's rank" the same way against a search
+// Shared by the live /api/keywords/metrics route and the store worker's
+// refresh so both compute "our app's rank" the same way against a search
 // results list — divergent copies here is exactly what caused
 // keyword_metrics.rank and keyword_rankings_history.position to disagree.
 

@@ -2,7 +2,7 @@ import { createAdminClient } from "@/libs/supabase/admin";
 import { appleSearchFetch } from "@/libs/store/apple-search";
 import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
-import { computeIosVolumeAndDiff, computeAndroidTitleVolume, difficultyFromRatings } from "@/libs/keyword-volume";
+import { computeIosVolumeAndDiff, computeAndroidTitleVolume, androidTop5Difficulty } from "@/libs/keyword-volume";
 import { resolveIosVolume, resolveAndroidVolume } from "@/libs/keyword-autocomplete";
 import { recomputeOpportunity } from "@/libs/keyword-volume";
 import { getWebPushClient } from "@/libs/webpush";
@@ -13,8 +13,7 @@ import { writeKeywordSignals, signalAppsFromIos, signalAppsFromAndroid } from "@
 import type { RawIosApp } from "@/libs/store/ios-search";
 
 // One tracked keyword's daily refresh (rank + volume + diff for every app
-// tracking it), shared by the Vercel cron (app/api/cron/refresh-keywords) and
-// the store worker (worker/). No Next.js imports anywhere in this file's
+// tracking it), run by the store worker (worker/). No Next.js imports anywhere in this file's
 // import graph: the worker bundles it with esbuild and runs it on plain Node.
 
 type RawApp = RawIosApp;
@@ -348,30 +347,8 @@ export async function refreshKeyword(
       // title-match/result-count estimate as fallback — see libs/keyword-autocomplete.ts.
       const volume = await resolveAndroidVolume(supabase, term, country, computeAndroidTitleVolume(apps, term));
 
-      const top5 = apps.slice(0, 5);
-      // Plain search() results never carry ratings/reviews (only score/scoreText) —
-      // those fields only come back from the full app-detail lookup, so fetch it
-      // for just the top 5 rather than paying that cost for every result.
-      // See app/api/keywords/metrics/route.ts for the matching fix.
-      // A failed detail lookup (transient error, rate limit) isn't the same
-      // signal as "0 ratings" — null so it's excluded from the average instead
-      // of dragging diff down for reasons unrelated to actual competition.
-      // The same lookup also gives the update date, for Beatable spots.
-      const top5Details = await Promise.all(
-        top5.map(async (r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-          try {
-            const full: any = await api.app({ appId: r.appId, country: country.toLowerCase(), lang: playLang(country) }); // eslint-disable-line @typescript-eslint/no-explicit-any
-            return { ratings: (full?.ratings ?? full?.reviews ?? 0) as number, updated: typeof full?.updated === "number" ? full.updated as number : null };
-          } catch {
-            return null;
-          }
-        })
-      );
-      const resolvedRatingCounts = top5Details.filter((d) => d !== null).map((d) => d!.ratings);
-      const avgRatings = resolvedRatingCounts.length > 0
-        ? resolvedRatingCounts.reduce((s: number, n: number) => s + n, 0) / resolvedRatingCounts.length
-        : 0;
-      const diff = difficultyFromRatings(avgRatings);
+      // Top-5 detail lookups: diff, plus update dates for Beatable spots.
+      const { details: top5Details, diff, resolvedCount } = await androidTop5Difficulty(api, apps, country);
 
       await supabase.from("keyword_volume_history").upsert(
         { term, store: "android", country, score: volume, diff, recorded_on: today },
@@ -394,7 +371,7 @@ export async function refreshKeyword(
       // Every top-5 detail lookup failing leaves diff scored from 0 ratings,
       // which says nothing about competition: keep the stored diff then.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await refreshKeywordMetrics(supabase, term, "android", country, volume, resolvedRatingCounts.length ? diff : null, apps.map((a: any) => a.title ?? ""), apps.map((a: any) => a.appId), changes);
+      await refreshKeywordMetrics(supabase, term, "android", country, volume, resolvedCount ? diff : null, apps.map((a: any) => a.title ?? ""), apps.map((a: any) => a.appId), changes);
       await clearCheckFailure(supabase, term, store, country);
       return "ok";
     }
