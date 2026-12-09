@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useRef, useEffect, useTransition } from "react";
+import { Fragment, useState, useMemo, useRef, useEffect, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -178,17 +178,16 @@ function ConfirmRemoveCountryDialog({
   );
 }
 
+const COUNTRIES_PER_LINE = 10;
+
 function AppRow({
   group,
   connected,
   onRequestDelete,
   onRequestRemoveCountry,
-  isLast = false,
 }: {
   group: AppGroup;
   connected: boolean;
-  /** Last row in the card: open the shortcut toolbar upward so the card's overflow-hidden doesn't clip it. */
-  isLast?: boolean;
   onRequestDelete: (group: AppGroup) => void;
   onRequestRemoveCountry: (group: AppGroup, entry: App) => void;
 }) {
@@ -275,10 +274,12 @@ function AppRow({
       {/* Country badges + remove button */}
       <div className="flex items-center gap-2 min-w-0 shrink">
         <div className="flex flex-wrap justify-end gap-1.5 min-w-0">
-          {entries.map((app) =>
+          {entries.filter((app) => app.country).map((app, i) =>
             app.country ? (
+              <Fragment key={app.id}>
+              {/* Force a new line every COUNTRIES_PER_LINE pills */}
+              {i > 0 && i % COUNTRIES_PER_LINE === 0 && <div className="basis-full h-0" aria-hidden />}
               <div
-                key={app.id}
                 className={`relative group/country inline-flex items-center rounded-lg bg-[#0a0a0c] light:bg-gray-50 ring-1 ring-inset ring-white/[0.08] light:ring-black/[0.08] hover:ring-white/[0.16] light:hover:ring-black/[0.16] transition-colors ${app.status === "frozen" ? "opacity-50" : ""}`}
               >
                 <Link
@@ -292,7 +293,7 @@ function AppRow({
                 </Link>
                 {/* Keyword shortcuts: floating toolbar below the pill on hover, so pills stay compact */}
                 {!showRemoveCountry && (
-                  <div className={`pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 ${isLast ? "bottom-full pb-1" : "top-full pt-1"} opacity-0 transition-opacity group-hover/country:pointer-events-auto group-hover/country:opacity-100`}>
+                  <div className={`pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 top-full pt-1 opacity-0 transition-opacity group-hover/country:pointer-events-auto group-hover/country:opacity-100`}>
                     <div className="flex items-center gap-px rounded-lg bg-[#1c1c20] light:bg-white p-0.5 shadow-lg shadow-black/30 light:shadow-black/10 ring-1 ring-white/[0.1] light:ring-black/[0.08]">
                       <button
                         onClick={goToKeywordsPage(app, "/dashboard/keywords/research")}
@@ -325,6 +326,7 @@ function AppRow({
                   </button>
                 )}
               </div>
+              </Fragment>
             ) : null
           )}
         </div>
@@ -590,7 +592,7 @@ export default function MyApps({ apps, workspaceId, connectedAppIds }: Props) {
             </button>
           </div>
         ) : (
-          <div className="rounded-2xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
+          <div className="rounded-2xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
             <div className="px-5 py-2.5 border-b border-white/[0.07] light:border-black/[0.08]">
               <p className="text-[10px] font-semibold tracking-widest text-gray-600 light:text-gray-400 uppercase">
                 Followed Apps · {groups.length}
@@ -600,13 +602,12 @@ export default function MyApps({ apps, workspaceId, connectedAppIds }: Props) {
             {filtered.length === 0 ? (
               <div className="px-5 py-10 text-center text-sm text-gray-600 light:text-gray-400">No apps match your filters.</div>
             ) : (
-              <div className="divide-y divide-white/[0.07] light:divide-black/[0.08]">
-                {pageGroups.map((group, i) => (
+              <div className={`divide-y divide-white/[0.07] light:divide-black/[0.08] ${totalPages > 1 ? "" : "[&>*:last-child]:rounded-b-2xl"}`}>
+                {pageGroups.map((group) => (
                   <AppRow
                     key={group.key}
                     group={group}
                     connected={connectedIds.has(group.primary.id)}
-                    isLast={i === pageGroups.length - 1}
                     onRequestDelete={setPendingDelete}
                     onRequestRemoveCountry={(group, entry) => setPendingCountryRemoval({ group, entry })}
                   />
