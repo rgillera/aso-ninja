@@ -11,7 +11,7 @@ const STEP = 20;
 
 export type PillKeyword = { term: string };
 
-export function KeywordPill({ term, tracked, onAdd, onRemove, translation, loadingTranslation, tooltip }: {
+export function KeywordPill({ term, tracked, onAdd, onRemove, translation, loadingTranslation, tooltip, meta }: {
   term: string;
   tracked: boolean;
   onAdd: (term: string) => void;
@@ -19,6 +19,8 @@ export function KeywordPill({ term, tracked, onAdd, onRemove, translation, loadi
   translation?: string;
   loadingTranslation?: boolean;
   tooltip?: string;
+  /** Short muted text after the keyword, e.g. a rank. */
+  meta?: string;
 }) {
   const [hovered, setHovered] = useState(false);
   return (
@@ -42,7 +44,10 @@ export function KeywordPill({ term, tracked, onAdd, onRemove, translation, loadi
         : <PlusIcon className="size-3 text-gray-500 group-hover:text-indigo-400 light:group-hover:text-indigo-600 transition-colors shrink-0" />
       }
       <span className="flex flex-col items-start leading-tight py-0.5">
-        <span>{term}</span>
+        <span>
+          {term}
+          {meta && <span className="ml-1.5 text-[10px] tabular-nums text-gray-500">{meta}</span>}
+        </span>
         {translation && (
           <span className="text-[10px] text-gray-500">(en) {translation}</span>
         )}
@@ -66,6 +71,7 @@ export function KeywordPillSection<K extends PillKeyword>({
   translations,
   translating,
   tooltipFor,
+  metaFor,
   emptyText = "No keywords found.",
   onVisibleChange,
 }: {
@@ -82,6 +88,7 @@ export function KeywordPillSection<K extends PillKeyword>({
   translations?: Record<string, string>;
   translating?: boolean;
   tooltipFor?: (kw: K) => string | undefined;
+  metaFor?: (kw: K) => string | undefined;
   emptyText?: string;
   /** Called with the terms on screen, e.g. to translate only those. */
   onVisibleChange?: (terms: string[]) => void;
@@ -140,6 +147,7 @@ export function KeywordPillSection<K extends PillKeyword>({
                 onAdd={onAdd}
                 onRemove={onRemove}
                 tooltip={tooltipFor?.(kw)}
+                meta={metaFor?.(kw)}
                 translation={translations?.[kw.term]?.toLowerCase() !== kw.term.toLowerCase() ? translations?.[kw.term] : undefined}
                 loadingTranslation={translating && !(kw.term in (translations ?? {}))}
               />

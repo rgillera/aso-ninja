@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { LockClosedIcon } from "@heroicons/react/24/outline";
 import type { ActiveApp } from "@/features/dashboard/ActiveAppContext";
 import { useWorkspaceId } from "@/features/dashboard/WorkspaceContext";
@@ -23,36 +23,36 @@ export function KeywordSuggestionAi({ activeApp, trackedKeywords, onAddKeyword, 
   const workspaceId = useWorkspaceId();
   const planSlug = usePlanSlug();
   const locked = !isPlanAtLeast(planSlug, "pro");
-  const [data, setData] = useState<AISuggestionsResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [fetched, setFetched] = useState<string | null>(null);
+  const [result, setResult] = useState<{ key: string; data: AISuggestionsResult } | null>(null);
   const [translations, setTranslations] = useState<Record<string, string>>({});
-  const [translating, setTranslating] = useState(false);
+  // Last key fetched and terms already sent for translation, so neither
+  // request is repeated. Loading is derived from the result's key rather
+  // than set inside the effects.
+  const requestedKey = useRef<string | null>(null);
+  const requestedTranslations = useRef(new Set<string>());
+
+  const key = `${activeApp?.store_id}-${activeApp?.country}`;
+  const data = result?.key === key ? result.data : null;
 
   useEffect(() => {
-    const key = `${activeApp?.store_id}-${activeApp?.country}`;
-    if (!activeApp?.name || locked || fetched === key) return;
-    setFetched(key);
-    setLoading(true);
-    setData(null);
+    if (!activeApp?.name || locked || requestedKey.current === key) return;
+    requestedKey.current = key;
 
     fetch(`/api/keywords/ai-suggestions?${new URLSearchParams({ appName: activeApp.name, country: activeApp.country ?? "us", store: activeApp.store ?? "ios", workspaceId })}`)
       .then((r) => r.json())
-      .then((d: AISuggestionsResult) => { setData(d); setLoading(false); })
-      .catch(() => { setData({ discovery: [], generic: [], branded: [], relevancy: [] }); setLoading(false); });
-  }, [activeApp?.name, activeApp?.country, activeApp?.store, activeApp?.store_id, workspaceId, locked, fetched]);
+      .then((d: AISuggestionsResult) => setResult({ key, data: d }))
+      .catch(() => setResult({ key, data: { discovery: [], generic: [], branded: [], relevancy: [] } }));
+  }, [key, activeApp?.name, activeApp?.country, activeApp?.store, workspaceId, locked]);
 
   useEffect(() => {
-    if (!translateToggle) return;
-    const allTerms = [
-      ...(data?.discovery ?? []),
-      ...(data?.generic ?? []),
-      ...(data?.branded ?? []),
-      ...(data?.relevancy ?? []),
-    ].map((k) => k.term);
-    const terms = [...new Set(allTerms)].filter((t) => !(t in translations));
+    if (!translateToggle || !data) return;
+    const allTerms = [...data.discovery, ...data.generic, ...data.branded, ...data.relevancy].map((k) => k.term);
+    const terms = [...new Set(allTerms)].filter((t) => !requestedTranslations.current.has(t));
     if (!terms.length) return;
-    setTranslating(true);
+    terms.forEach((t) => requestedTranslations.current.add(t));
+    // Every requested term gets an entry, itself if the API skipped it or
+    // failed, so its loading shimmer always ends.
+    const untranslated = Object.fromEntries(terms.map((t) => [t, t]));
     fetch("/api/keywords/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -60,11 +60,9 @@ export function KeywordSuggestionAi({ activeApp, trackedKeywords, onAddKeyword, 
     })
       .then((r) => r.json())
       .then(({ translations: fresh }: { translations: Record<string, string> }) => {
-        setTranslations((prev) => ({ ...prev, ...fresh }));
+        setTranslations((prev) => ({ ...prev, ...untranslated, ...fresh }));
       })
-      .catch(() => {})
-      .finally(() => setTranslating(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      .catch(() => setTranslations((prev) => ({ ...untranslated, ...prev })));
   }, [translateToggle, data]);
 
   const trackedSet = new Set(trackedKeywords.map((k) => k.keyword.toLowerCase()));
@@ -90,43 +88,43 @@ export function KeywordSuggestionAi({ activeApp, trackedKeywords, onAddKeyword, 
     <div className="px-4">
       <KeywordPillSection
         label="Discovery Keywords"
-        keywords={loading ? null : (data?.discovery ?? null)}
+        keywords={data?.discovery ?? null}
         trackedSet={trackedSet}
         onAdd={onAddKeyword}
         onRemove={onRemoveKeyword}
         onAddAll={onAddKeywords}
         translations={translateToggle ? translations : undefined}
-        translating={translateToggle && translating}
+        translating={translateToggle}
       />
       <KeywordPillSection
         label="High-Volume Generic Keywords"
-        keywords={loading ? null : (data?.generic ?? null)}
+        keywords={data?.generic ?? null}
         trackedSet={trackedSet}
         onAdd={onAddKeyword}
         onRemove={onRemoveKeyword}
         onAddAll={onAddKeywords}
         translations={translateToggle ? translations : undefined}
-        translating={translateToggle && translating}
+        translating={translateToggle}
       />
       <KeywordPillSection
         label="Branded Keywords"
-        keywords={loading ? null : (data?.branded ?? null)}
+        keywords={data?.branded ?? null}
         trackedSet={trackedSet}
         onAdd={onAddKeyword}
         onRemove={onRemoveKeyword}
         onAddAll={onAddKeywords}
         translations={translateToggle ? translations : undefined}
-        translating={translateToggle && translating}
+        translating={translateToggle}
       />
       <KeywordPillSection
         label="High-Relevancy Keywords"
-        keywords={loading ? null : (data?.relevancy ?? null)}
+        keywords={data?.relevancy ?? null}
         trackedSet={trackedSet}
         onAdd={onAddKeyword}
         onRemove={onRemoveKeyword}
         onAddAll={onAddKeywords}
         translations={translateToggle ? translations : undefined}
-        translating={translateToggle && translating}
+        translating={translateToggle}
       />
     </div>
   );

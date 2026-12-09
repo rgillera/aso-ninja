@@ -64,7 +64,15 @@ const SECTIONS: { key: GapBucket; label: string; hint: string; dot: string }[] =
   },
 ];
 
-// Rank detail lives in the pill's hover text so the list stays scannable.
+// The rank shown after the keyword: yours where you have one, otherwise the
+// best competitor rank (the gap section), marked so it isn't read as yours.
+function rankMeta(kw: CompetitorKeyword): string | undefined {
+  if (kw.ourRank != null) return `#${kw.ourRank}`;
+  if (kw.competitorRanks.length) return `them #${kw.competitorRanks[0].rank}`;
+  return undefined;
+}
+
+// Full rank detail lives in the pill's hover text so the list stays scannable.
 function tooltipFor(kw: CompetitorKeyword): string | undefined {
   if (kw.bucket === "unchecked") {
     return kw.competitors.length ? `Used by: ${kw.competitors.join(", ")}` : undefined;
@@ -79,54 +87,39 @@ export function KeywordSuggestionCompetitors({
   activeApp, trackedKeywords, competitors, onCompetitorsChange, onAddKeyword, onAddKeywords, onRemoveKeyword, translateToggle, active,
 }: Props) {
   const planSlug = usePlanSlug();
-  const [data, setData] = useState<CompetitorKeywordsResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [fetchKey, setFetchKey] = useState<string | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
+  const [result, setResult] = useState<{ key: string; data: CompetitorKeywordsResult } | null>(null);
   const [translations, setTranslations] = useState<Record<string, string>>({});
-  const [translating, setTranslating] = useState(false);
   // Terms each section has on screen, so only those get translated.
   const [visibleTerms, setVisibleTerms] = useState<Partial<Record<GapBucket, string[]>>>({});
   const [showCompetitorModal, setShowCompetitorModal] = useState(false);
 
-  // Tracks the most recently *started* request's key. Compared against (not
-  // an effect-cleanup flag) because this effect calls setFetchKey on itself,
-  // which re-triggers the same effect (fetchKey is a dependency) — a cleanup
-  // flag would fire on that self-triggered re-run and cancel the request
-  // before it ever resolves. A ref sidesteps that: it only changes when a
-  // genuinely new request starts, and a stale response is simply one whose
-  // captured key no longer matches it.
+  // The most recently *started* request's key. A response is only kept if
+  // its key still matches: the competitor list can change again (e.g.
+  // optimistically adding one that then gets rolled back after a plan-limit
+  // rejection) before a request resolves, and a slower stale response for the
+  // old competitor set must not overwrite the corrected one.
   const latestKeyRef = useRef<string | null>(null);
   // Terms already sent for translation (done or in flight), so paging with
   // "Show more" never re-requests the same term.
   const requestedTranslations = useRef(new Set<string>());
 
+  const key = activeApp?.store_id && competitors.length
+    ? `${activeApp.store_id}-${activeApp.store}-${activeApp.country}-${competitors.map((c) => c.storeId).sort().join(",")}-${refreshCount}`
+    : null;
+  // Loading is derived: data shows only once a response for the current key
+  // has landed, so nothing is reset inside the effect.
+  const data = key && result?.key === key ? result.data : null;
+  const loading = Boolean(key) && !data;
+
   // Fetch keywords whenever the competitor list or app changes, or on a manual
-  // refresh (tracking a keyword records new ranks the matrix should pick up).
+  // refresh (tracking a keyword records new ranks the gap should pick up).
   // The tab stays mounted while hidden, so wait until it's actually opened:
   // otherwise every Keyword Research load pays for this request.
   useEffect(() => {
-    if (!active) return;
-    if (!activeApp?.store_id || !competitors.length) {
-      // Forget the last key too: re-adding the same competitors would
-      // otherwise match it and skip the fetch, leaving data null forever.
-      setData(null);
-      setFetchKey(null);
-      latestKeyRef.current = null;
-      return;
-    }
-    const key = `${activeApp.store_id}-${activeApp.store}-${activeApp.country}-${competitors.map((c) => c.storeId).sort().join(",")}-${refreshCount}`;
-    if (fetchKey === key) return;
-    setFetchKey(key);
-    setLoading(true);
-    setData(null);
+    if (!active || !key || !activeApp?.store_id || latestKeyRef.current === key) return;
     latestKeyRef.current = key;
 
-    // Guard against out-of-order responses: the competitor list can change
-    // again (e.g. optimistically adding one that then gets rolled back after
-    // a plan-limit rejection) before this request resolves. Without this, a
-    // slower stale response for the old (larger) competitor set can land
-    // after the corrected one and silently overwrite it with wrong data.
     const params = new URLSearchParams({
       storeId: activeApp.store_id,
       country: activeApp.country ?? "us",
@@ -136,12 +129,12 @@ export function KeywordSuggestionCompetitors({
     fetch(`/api/keywords/competitor-keywords?${params}`)
       .then((r) => r.json())
       .then((d: CompetitorKeywordsResult) => {
-        if (latestKeyRef.current !== key) return;
-        setData(d);
+        if (latestKeyRef.current === key) setResult({ key, data: d });
       })
-      .catch(() => { if (latestKeyRef.current === key) setData({ appName: "", keywords: [], competitorApps: [] }); })
-      .finally(() => { if (latestKeyRef.current === key) setLoading(false); });
-  }, [active, activeApp?.store_id, activeApp?.country, competitors, fetchKey, refreshCount]);
+      .catch(() => {
+        if (latestKeyRef.current === key) setResult({ key, data: { appName: "", keywords: [], competitorApps: [] } });
+      });
+  }, [active, key, activeApp?.store_id, activeApp?.country, activeApp?.store, competitors]);
 
   const visibleTermsKey = SECTIONS.flatMap((sec) => visibleTerms[sec.key] ?? []).join("\n");
 
@@ -152,7 +145,9 @@ export function KeywordSuggestionCompetitors({
     const terms = visibleTermsKey.split("\n").filter((t) => !requestedTranslations.current.has(t));
     if (!terms.length) return;
     terms.forEach((t) => requestedTranslations.current.add(t));
-    setTranslating(true);
+    // Every requested term gets an entry, itself if the API skipped it or
+    // failed, so its loading shimmer always ends.
+    const untranslated = Object.fromEntries(terms.map((t) => [t, t]));
     fetch("/api/keywords/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -160,10 +155,9 @@ export function KeywordSuggestionCompetitors({
     })
       .then((r) => r.json())
       .then(({ translations: fresh }: { translations: Record<string, string> }) => {
-        setTranslations((prev) => ({ ...prev, ...fresh }));
+        setTranslations((prev) => ({ ...prev, ...untranslated, ...fresh }));
       })
-      .catch(() => { terms.forEach((t) => requestedTranslations.current.delete(t)); })
-      .finally(() => setTranslating(false));
+      .catch(() => setTranslations((prev) => ({ ...untranslated, ...prev })));
   }, [translateToggle, visibleTermsKey]);
 
   const trackedSet = new Set(trackedKeywords.map((k) => k.keyword.toLowerCase()));
@@ -283,8 +277,9 @@ export function KeywordSuggestionCompetitors({
             onRemove={onRemoveKeyword}
             onAddAll={onAddKeywords}
             tooltipFor={tooltipFor}
+            metaFor={rankMeta}
             translations={translateToggle ? translations : undefined}
-            translating={translateToggle && translating}
+            translating={translateToggle}
             onVisibleChange={(terms) => setVisibleTerms((prev) => ({ ...prev, [sec.key]: terms }))}
           />
         ))
