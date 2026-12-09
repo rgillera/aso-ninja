@@ -34,7 +34,7 @@ import { ProLockedHint } from "@/features/aso/keywords/ProLockedHint";
 import { usePlanSlug, useTrialEndsAt } from "@/features/dashboard/PlanContext";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
 import { estimateDailyImpressions, estimateDailySearches, estimatePotentialImpressions, formatEstimate, POTENTIAL_RANK } from "@/libs/keyword-impressions";
-import { getVisibleColumns, saveVisibleColumns, getSeenColumns, saveSeenColumns } from "@/libs/keyword-table-columns";
+import { getVisibleColumns, saveVisibleColumns, getSeenColumns, saveSeenColumns, hasHiddenBeatableOnce, markHiddenBeatableOnce } from "@/libs/keyword-table-columns";
 import { TourTooltip, TourPulse } from "@/features/onboarding/TourTooltip";
 import { TOUR_STEPS, type TourStep } from "@/features/onboarding/tour";
 import type { Keyword, DownloadsConnection } from "./types";
@@ -201,7 +201,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { key: "volume", label: "Volume", defaultVisible: true, tooltip: "Estimated search demand (0–100), based on App Store and Google Play search signals. Higher = more demand. Most precise in larger markets, and best for comparing keywords within the same country." },
   { key: "results", label: "Results", defaultVisible: false, tooltip: "How many apps show up for this keyword. More results = more competition." },
   { key: "diff", label: "Difficulty", defaultVisible: true, tableLabel: "Diff.", tooltip: "How hard it is to rank for this keyword (0–100). Higher = harder." },
-  { key: "beatable", label: "Beatable Spots", tableLabel: "Beatable", isNew: true, defaultVisible: false, tooltip: "How many top-10 apps ranked above yours are easy to outrank: under 5K ratings, under 3.5 stars, no update in a year, or not highly relevant to the keyword. More beatable spots = easier to climb, even when Difficulty is high." },
+  { key: "beatable", label: "Beatable Spots", tableLabel: "Beatable", defaultVisible: false, tooltip: "How many top-10 apps ranked above yours are easy to outrank: under 5K ratings, under 3.5 stars, no update in a year, or not highly relevant to the keyword. More beatable spots = easier to climb, even when Difficulty is high." },
   { key: "chance", label: "Chance", defaultVisible: true, tooltip: "Your likelihood of ranking for this keyword (0–100). Higher = better." },
   { key: "relevancy", label: "Relevancy", defaultVisible: true, smart: true, tooltip: "How well your app serves what people searching this keyword want (0–100), judged on what your app does, not on which words are in your listing. Higher = better fit." },
   { key: "opportunity", label: "Opportunity", defaultVisible: true, smart: true, tooltip: "How valuable this keyword is for your app, combining demand, ranking chance and relevancy. Higher = better." },
@@ -325,6 +325,11 @@ export function KeywordTable({
 
   useEffect(() => {
     const saved = getVisibleColumns();
+    // Beatable shipped visible by default, then was hidden by default
+    // (2026-12-09): take it out of selections saved before then, once.
+    // Marked done even with no saved selection, so a later opt-in sticks.
+    const beatableHiddenAlready = hasHiddenBeatableOnce();
+    markHiddenBeatableOnce();
     if (!saved) return;
     // A saved selection predates any column added since: show the new
     // default-visible ones once, then remember they've been offered.
@@ -333,7 +338,8 @@ export function KeywordTable({
     const seen = getSeenColumns() ?? new Set(COLUMN_DEFS.filter((c) => !c.isNew).map((c) => c.key));
     const added = COLUMN_DEFS.filter((c) => c.defaultVisible && !seen.has(c.key)).map((c) => c.key);
     const next = added.length ? new Set([...saved, ...added]) : saved;
-    if (added.length) saveVisibleColumns(next);
+    const hideBeatable = !beatableHiddenAlready && next.delete("beatable");
+    if (added.length || hideBeatable) saveVisibleColumns(next);
     saveSeenColumns(COLUMN_DEFS.map((c) => c.key));
     queueMicrotask(() => setVisibleCols(next));
   }, []);

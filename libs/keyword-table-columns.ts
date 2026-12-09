@@ -32,3 +32,15 @@ export function getSeenColumns(): Set<string> | null {
 export function saveSeenColumns(keys: string[]): void {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(keys)); } catch {}
 }
+
+// One-time removal of the Beatable column from selections saved while it was
+// visible by default. Set once done, so a later opt-in sticks.
+const BEATABLE_HIDDEN_KEY = "keyword-table-columns-beatable-hidden";
+
+export function hasHiddenBeatableOnce(): boolean {
+  try { return localStorage.getItem(BEATABLE_HIDDEN_KEY) === "1"; } catch { return true; }
+}
+
+export function markHiddenBeatableOnce(): void {
+  try { localStorage.setItem(BEATABLE_HIDDEN_KEY, "1"); } catch {}
+}
