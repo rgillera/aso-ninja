@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { PlusIcon, MagnifyingGlassIcon, UsersIcon, LockClosedIcon } from "@heroicons/react/24/outline";
+import { PlusIcon, UsersIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import type { ActiveApp } from "@/features/dashboard/ActiveAppContext";
 import type { Keyword } from "./types";
 import type { CompetitorKeywordsResult, CompetitorKeyword, GapBucket } from "@/app/api/keywords/competitor-keywords/route";
@@ -11,8 +11,6 @@ import { ManageCompetitorsModal } from "./ManageCompetitorsModal";
 import { KeywordPillSection } from "./KeywordPillSection";
 import { CompetitorsStrip } from "@/features/aso/keywords/performance/CompetitorsStrip";
 import { usePlanSlug } from "@/features/dashboard/PlanContext";
-import { useWorkspaceId } from "@/features/dashboard/WorkspaceContext";
-import type { CheckRanksResult, CheckRanksStatus } from "@/app/api/keywords/competitor-keywords/check-ranks/route";
 import { isPlanAtLeast, PLAN_BADGE } from "@/features/subscription/planTiers";
 
 type Props = {
@@ -50,7 +48,7 @@ const SECTIONS: { key: GapBucket; label: string; hint: string; dot: string }[] =
   {
     key: "unchecked",
     label: "Competitors target these",
-    hint: "The words competitors lead with in their titles and subtitles, or share in their descriptions, strongest first. Nobody has a rank for them yet: track the relevant ones to see where everyone ranks, then refresh.",
+    hint: "The words competitors lead with in their titles and subtitles, or share in their descriptions, strongest first. Nobody has a rank for them yet: track the relevant ones to see where everyone ranks.",
     dot: "bg-gray-500 light:bg-gray-400",
   },
   {
@@ -67,11 +65,6 @@ const SECTIONS: { key: GapBucket; label: string; hint: string; dot: string }[] =
   },
 ];
 
-// While a rank check runs, how often to ask whether it's done, and for how
-// long before leaving it to finish in the background.
-const CHECK_POLL_MS = 8_000;
-const CHECK_POLL_MAX = 60;
-
 // Rank detail lives in the pill's hover text so the list stays scannable.
 function tooltipFor(kw: CompetitorKeyword): string | undefined {
   if (kw.bucket === "unchecked") {
@@ -87,13 +80,6 @@ export function KeywordSuggestionCompetitors({
   activeApp, trackedKeywords, competitors, onCompetitorsChange, onAddKeyword, onAddKeywords, onRemoveKeyword, translateToggle, active,
 }: Props) {
   const planSlug = usePlanSlug();
-  const workspaceId = useWorkspaceId();
-  // Bumped to load the gap again (after a rank check finishes) while the
-  // current one stays on screen.
-  const [reloadTick, setReloadTick] = useState(0);
-  // The rank check this tab started or picked up: the words, and once done,
-  // the gap it reloaded into (for the summary line). error: it couldn't start.
-  const [check, setCheck] = useState<{ terms: string[]; posting?: boolean; done?: boolean; gaveUp?: boolean; error?: string } | null>(null);
   const [result, setResult] = useState<{ key: string; data: CompetitorKeywordsResult } | null>(null);
   const [translations, setTranslations] = useState<Record<string, string>>({});
   // Terms each section has on screen, so only those get translated.
@@ -113,19 +99,17 @@ export function KeywordSuggestionCompetitors({
   const key = activeApp?.store_id && competitors.length
     ? `${activeApp.store_id}-${activeApp.store}-${activeApp.country}-${competitors.map((c) => c.storeId).sort().join(",")}`
     : null;
-  const requestKey = key && `${key}#${reloadTick}`;
   // Loading is derived: data shows only once a response for the current key
   // has landed, so nothing is reset inside the effect.
   const data = key && result?.key === key ? result.data : null;
   const loading = Boolean(key) && !data;
 
-  // Fetch keywords whenever the competitor list or app changes, or once a
-  // rank check finishes (reloadTick: the old gap stays up meanwhile).
+  // Fetch keywords whenever the competitor list or app changes.
   // The tab stays mounted while hidden, so wait until it's actually opened:
   // otherwise every Keyword Research load pays for this request.
   useEffect(() => {
-    if (!active || !key || !requestKey || !activeApp?.store_id || latestKeyRef.current === requestKey) return;
-    latestKeyRef.current = requestKey;
+    if (!active || !key || !activeApp?.store_id || latestKeyRef.current === key) return;
+    latestKeyRef.current = key;
 
     const params = new URLSearchParams({
       storeId: activeApp.store_id,
@@ -136,69 +120,12 @@ export function KeywordSuggestionCompetitors({
     fetch(`/api/keywords/competitor-keywords?${params}`)
       .then((r) => r.json())
       .then((d: CompetitorKeywordsResult) => {
-        if (latestKeyRef.current === requestKey) setResult({ key, data: d });
+        if (latestKeyRef.current === key) setResult({ key, data: d });
       })
       .catch(() => {
-        if (latestKeyRef.current === requestKey) setResult({ key, data: { appName: "", keywords: [], competitorApps: [], checking: [] } });
+        if (latestKeyRef.current === key) setResult({ key, data: { appName: "", keywords: [], competitorApps: [] } });
       });
-  }, [active, key, requestKey, activeApp?.store_id, activeApp?.country, activeApp?.store, competitors]);
-
-  // Words with a rank check in the queue: the server's list (so a reload
-  // picks a running check back up), or the ones just queued from here.
-  const checkingTerms = data?.checking.length ? data.checking : (check && !check.gaveUp && !check.error && !check.posting && !check.done ? check.terms : []);
-  const checkingKey = checkingTerms.join("\n");
-  const checkStore = activeApp?.store;
-  const checkCountry = (activeApp?.country ?? "us").toLowerCase();
-
-  // While a check runs, ask (cheaply) how many are still queued; once none
-  // are, load the gap again so the checked words land in their sections.
-  useEffect(() => {
-    if (!checkingKey || !checkStore) return;
-    let polls = 0;
-    const params = new URLSearchParams({ store: checkStore, country: checkCountry });
-    checkingKey.split("\n").forEach((t) => params.append("term", t));
-    const id = setInterval(() => {
-      polls += 1;
-      fetch(`/api/keywords/competitor-keywords/check-ranks?${params}`)
-        .then((r) => r.json() as Promise<CheckRanksStatus>)
-        .then(({ pending }) => {
-          if (pending === 0) {
-            clearInterval(id);
-            setCheck((c) => ({ terms: c?.terms.length ? c.terms : checkingKey.split("\n"), done: true }));
-            setReloadTick((t) => t + 1);
-          } else if (polls >= CHECK_POLL_MAX) {
-            clearInterval(id);
-            setCheck((c) => ({ terms: c?.terms ?? checkingKey.split("\n"), gaveUp: true }));
-          }
-        })
-        .catch(() => {});
-    }, CHECK_POLL_MS);
-    return () => clearInterval(id);
-  }, [checkingKey, checkStore, checkCountry]);
-
-  async function startCheck() {
-    if (!activeApp?.store_id || check?.posting) return;
-    setCheck({ terms: [], posting: true });
-    try {
-      const res = await fetch("/api/keywords/competitor-keywords/check-ranks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspaceId,
-          storeId: activeApp.store_id,
-          store: activeApp.store,
-          country: activeApp.country ?? "us",
-          competitorIds: competitors.map((c) => c.storeId),
-        }),
-      });
-      const body = await res.json() as CheckRanksResult;
-      if ("error" in body) setCheck({ terms: [], error: body.error });
-      else if (!body.terms.length) setCheck({ terms: [], done: true });
-      else setCheck({ terms: body.terms });
-    } catch {
-      setCheck({ terms: [], error: "Couldn't start the check. Try again." });
-    }
-  }
+  }, [active, key, activeApp?.store_id, activeApp?.country, activeApp?.store, competitors]);
 
   const visibleTermsKey = SECTIONS.flatMap((sec) => visibleTerms[sec.key] ?? []).join("\n");
 
@@ -300,42 +227,6 @@ export function KeywordSuggestionCompetitors({
   // Once loaded, empty buckets are hidden so the list only shows what's there.
   const sections = isLoading ? SECTIONS : SECTIONS.filter((sec) => byBucket(sec.key).length > 0);
 
-  // "Check ranks" for the words competitors target: searches the store for
-  // the top ones so they move into the sections above.
-  const isChecking = Boolean(check?.posting) || checkingTerms.length > 0;
-  const checkButton = (
-    <button
-      onClick={startCheck}
-      disabled={isChecking}
-      title="Search the store for the top words here to see where you and your competitors rank"
-      className="flex items-center gap-1 text-xs text-indigo-400 light:text-indigo-600 hover:text-indigo-300 light:hover:text-indigo-600 disabled:opacity-50 transition-colors"
-    >
-      {isChecking
-        ? <span className="size-3 rounded-full border-2 border-indigo-400/30 border-t-indigo-400 animate-spin" />
-        : <MagnifyingGlassIcon className="size-3" />}
-      {isChecking ? "Checking ranks" : "Check ranks"}
-    </button>
-  );
-  const checkNote = check?.error
-    ? <span className="text-red-400 light:text-red-600">{check.error}</span>
-    : checkingTerms.length
-      ? `Checking where you and your competitors rank for ${checkingTerms.length} ${checkingTerms.length === 1 ? "word" : "words"}. This usually takes a minute or two.`
-      : check?.gaveUp
-        ? "Still in the queue. The results will be here next time you open this tab."
-        : undefined;
-
-  // Once a check finishes and the gap reloads: where the checked words went.
-  let checkSummary: string | undefined;
-  if (check?.done && !checkingTerms.length && data) {
-    const ranked = new Set(data.keywords.filter((k) => k.bucket !== "unchecked").map((k) => k.term));
-    const moved = check.terms.filter((t) => ranked.has(t)).length;
-    checkSummary = !check.terms.length
-      ? "Nothing new to check right now."
-      : moved
-        ? `Checked ${check.terms.length} words: ${moved} now have ranks and moved to the sections above. Words where neither you nor a competitor ranks were removed.`
-        : `Checked ${check.terms.length} words: neither you nor your competitors rank for them, so they were removed.`;
-  }
-
   return (
     <div className="px-4 py-3">
       {onCompetitorsChange && (
@@ -348,7 +239,6 @@ export function KeywordSuggestionCompetitors({
         />
       )}
 
-      {checkSummary && <p className="mt-2 text-[11px] text-gray-500">{checkSummary}</p>}
 
       {sections.length === 0 ? (
         <p className="py-3 text-xs text-gray-600 light:text-gray-400">
@@ -370,8 +260,6 @@ export function KeywordSuggestionCompetitors({
             translations={translateToggle ? translations : undefined}
             translating={translateToggle}
             onVisibleChange={(terms) => setVisibleTerms((prev) => ({ ...prev, [sec.key]: terms }))}
-            action={sec.key === "unchecked" && !isLoading ? checkButton : undefined}
-            note={sec.key === "unchecked" ? checkNote : undefined}
           />
         ))
       )}

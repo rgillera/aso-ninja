@@ -68,8 +68,6 @@ export function KeywordPillSection<K extends PillKeyword>({
   tooltipFor,
   emptyText = "No keywords found.",
   onVisibleChange,
-  action,
-  note,
 }: {
   label: string;
   /** Shown before the label. Defaults to the indigo sparkle. */
@@ -87,10 +85,6 @@ export function KeywordPillSection<K extends PillKeyword>({
   emptyText?: string;
   /** Called with the terms on screen, e.g. to translate only those. */
   onVisibleChange?: (terms: string[]) => void;
-  /** Extra control in the header, before "Analyze all". */
-  action?: ReactNode;
-  /** A line under the header, e.g. progress. */
-  note?: ReactNode;
 }) {
   const [visibleCount, setVisibleCount] = useState(PAGE);
   const tracked = keywords?.filter((k) => trackedSet.has(k.term)).length ?? 0;
@@ -113,23 +107,19 @@ export function KeywordPillSection<K extends PillKeyword>({
           </span>
           {keywords && <span className="text-[10px] text-gray-600 light:text-gray-400">{tracked} / {total}</span>}
         </div>
-        <div className="flex items-center gap-3">
-          {action}
-          {total > 0 && (
-            <button
-              onClick={() => {
-                const untracked = keywords?.filter((k) => !trackedSet.has(k.term)).map((k) => k.term) ?? [];
-                if (!untracked.length) return;
-                if (onAddAll) onAddAll(untracked); else untracked.forEach(onAdd);
-              }}
-              className="text-xs text-indigo-400 light:text-indigo-600 hover:text-indigo-300 light:hover:text-indigo-600 transition-colors"
-            >
-              + Analyze all
-            </button>
-          )}
-        </div>
+        {total > 0 && (
+          <button
+            onClick={() => {
+              const untracked = keywords?.filter((k) => !trackedSet.has(k.term)).map((k) => k.term) ?? [];
+              if (!untracked.length) return;
+              if (onAddAll) onAddAll(untracked); else untracked.forEach(onAdd);
+            }}
+            className="text-xs text-indigo-400 light:text-indigo-600 hover:text-indigo-300 light:hover:text-indigo-600 transition-colors"
+          >
+            + Analyze all
+          </button>
+        )}
       </div>
-      {note && <div className="-mt-1 mb-2.5 text-[11px] text-gray-500">{note}</div>}
 
       {keywords === null ? (
         <div className="flex flex-wrap gap-1.5">

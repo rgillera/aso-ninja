@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/libs/supabase/server";
-import { createAdminClient } from "@/libs/supabase/admin";
 import {
   computeCompetitorKeywords, parseCompetitorKeywordsParams, EMPTY_COMPETITOR_KEYWORDS,
 } from "@/libs/competitor-keywords";
@@ -15,6 +14,6 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const params = parseCompetitorKeywordsParams((name) => searchParams.get(name));
   if (!params) return NextResponse.json(EMPTY_COMPETITOR_KEYWORDS);
-  const result = await computeCompetitorKeywords(await createClient(), createAdminClient(), params);
+  const result = await computeCompetitorKeywords(await createClient(), params);
   return NextResponse.json(result);
 }

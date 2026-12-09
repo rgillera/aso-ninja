@@ -26,11 +26,9 @@ export type CompetitorKeywordsResult = {
   appName: string;
   keywords: CompetitorKeyword[];
   competitorApps: { name: string; icon: string }[];
-  /** Unchecked terms with a rank check queued or running right now. */
-  checking: string[];
 };
 
-export const EMPTY_COMPETITOR_KEYWORDS: CompetitorKeywordsResult = { appName: "", keywords: [], competitorApps: [], checking: [] };
+export const EMPTY_COMPETITOR_KEYWORDS: CompetitorKeywordsResult = { appName: "", keywords: [], competitorApps: [] };
 
 // Word-break segmentation via Intl.Segmenter (not whitespace-splitting) so
 // scripts without space delimiters — Japanese, Chinese, Thai, etc — tokenize
@@ -103,19 +101,13 @@ const RANKED_MAX_TERMS = 200;
 // alone produce hundreds of words, most of them noise.
 const FIELD_WEIGHT = { title: 3, subtitle: 2, description: 1 } as const;
 const UNCHECKED_MAX_TERMS = 50;
-// A rank check (a store search) records every app in the results, so a term
-// checked within this many days where neither the app nor any competitor
-// ranks has an answer: nobody in this set ranks. It's dropped rather than
-// listed as unchecked, and not checked again until the window passes.
+// Any store search (daily rank jobs, Keyword Inspector, tracking) records
+// every app in the results, so a term searched within this many days where
+// neither the app nor any competitor ranks has an answer: nobody in this set
+// ranks. It's dropped rather than listed as unchecked.
 const CHECKED_WINDOW_DAYS = 7;
-// "Check ranks" queues at most this many of the unchecked terms at once.
-export const RANK_CHECK_MAX_TERMS = 20;
 // Most unchecked candidates looked up in rank history (keeps the query small).
 const UNCHECKED_LOOKUP_MAX = 150;
-
-export function todayUtc(): string {
-  return new Date().toISOString().split("T")[0];
-}
 
 function daysAgoUtc(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString().split("T")[0];
@@ -159,11 +151,9 @@ export function parseCompetitorKeywordsParams(get: (name: string) => string | nu
 }
 
 // The keyword gap for one app against its competitors. `supabase` reads
-// rank and volume history (public tables); `admin` (service role) is only
-// used to see which unchecked terms have a rank check in the queue.
+// rank and volume history (public tables).
 export async function computeCompetitorKeywords(
   supabase: SupabaseClient,
-  admin: SupabaseClient,
   { storeId, country, store, competitorIds }: CompetitorKeywordsParams,
 ): Promise<CompetitorKeywordsResult> {
   const rankedTerms = (appId: string) =>
@@ -340,20 +330,5 @@ export async function computeCompetitorKeywords(
 
   const competitorApps = competitors.map(({ data }) => ({ name: data.name ?? "", icon: "" }));
 
-  // 7. Unchecked terms whose rank check is still in the queue, so the tab
-  // can show progress (and pick it up again after a reload).
-  const checking = unchecked.length
-    ? await admin
-        .from("store_jobs")
-        .select("term")
-        .eq("kind", "rank_refresh")
-        .eq("store", store)
-        .eq("country", country)
-        .eq("run_date", todayUtc())
-        .in("status", ["queued", "running"])
-        .in("term", unchecked.map((k) => k.term))
-        .then(({ data }) => (data ?? []).map((r) => r.term as string))
-    : [];
-
-  return { appName, keywords: result, competitorApps, checking };
+  return { appName, keywords: result, competitorApps };
 }
