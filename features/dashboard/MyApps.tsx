@@ -234,7 +234,7 @@ function AppRow({
       </Link>
 
       {/* Name + bundle — links to first entry */}
-      <Link href={`/dashboard/apps/${primary.id}/report`} className={`flex-1 min-w-0 ${allFrozen ? "opacity-60" : ""}`}>
+      <Link href={`/dashboard/apps/${primary.id}/report`} className={`flex-1 min-w-[10rem] ${allFrozen ? "opacity-60" : ""}`}>
         <p className="text-sm font-semibold text-white light:text-gray-900 truncate flex items-center gap-1.5">
           <span
             className="truncate"
@@ -266,52 +266,53 @@ function AppRow({
       </Link>
 
       {/* Country badges + remove button */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2 min-w-0 shrink">
+        <div className="flex flex-wrap justify-end gap-1.5 min-w-0">
           {entries.map((app) =>
             app.country ? (
-              <div key={app.id} className="flex flex-col items-center gap-0.5">
-                <div className="relative group/country">
-                  <Link
-                    href={`/dashboard/apps/${app.id}/report`}
-                    onClick={(e) => e.stopPropagation()}
-                    title={app.status === "frozen" ? "Paused: over your plan's app limit. Upgrade to resume tracking." : undefined}
-                    className={`inline-flex items-center gap-1.5 rounded-full bg-[#0a0a0c] light:bg-gray-100 px-3 py-1 text-xs font-medium text-gray-300 light:text-gray-700 ring-1 ring-inset ring-white/[0.08] light:ring-black/[0.08] hover:bg-white/[0.08] light:hover:bg-black/[0.08] hover:text-white light:hover:text-gray-900 transition-colors ${app.status === "frozen" ? "opacity-50" : ""}`}
-                  >
-                    <span className="text-base leading-none">{countryFlag(app.country)}</span>
-                    {app.country}
-                  </Link>
-                  {entries.length > 1 && (
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onRequestRemoveCountry(group, app);
-                      }}
-                      title={`Stop tracking ${app.country}`}
-                      className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-red-500 text-white opacity-0 ring-2 ring-[#141417] light:ring-white transition-opacity group-hover/country:opacity-100"
-                    >
-                      <XMarkIcon className="size-2.5 stroke-[3]" />
-                    </button>
-                  )}
-                </div>
+              <div
+                key={app.id}
+                className={`relative group/country inline-flex items-center rounded-lg bg-[#0a0a0c] light:bg-gray-50 ring-1 ring-inset ring-white/[0.08] light:ring-black/[0.08] hover:ring-white/[0.16] light:hover:ring-black/[0.16] transition-colors ${app.status === "frozen" ? "opacity-50" : ""}`}
+              >
+                <Link
+                  href={`/dashboard/apps/${app.id}/report`}
+                  onClick={(e) => e.stopPropagation()}
+                  title={app.status === "frozen" ? "Paused: over your plan's app limit. Upgrade to resume tracking." : `${app.country.toUpperCase()} report`}
+                  className="inline-flex items-center gap-1.5 rounded-l-lg pl-2 pr-1.5 py-1 text-xs font-medium text-gray-300 light:text-gray-700 hover:text-white light:hover:text-gray-900 hover:bg-white/[0.06] light:hover:bg-black/[0.04] transition-colors"
+                >
+                  <span className="text-sm leading-none">{countryFlag(app.country)}</span>
+                  {app.country}
+                </Link>
                 {/* Keyword shortcuts for this country */}
-                <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-px border-l border-white/[0.08] light:border-black/[0.08] px-0.5">
                   <button
                     onClick={goToKeywordsPage(app, "/dashboard/keywords/research")}
                     className="p-1 rounded-md text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
                     title={`Keyword Research (${app.country.toUpperCase()})`}
                   >
-                    <MagnifyingGlassIcon className="size-3.5" />
+                    <MagnifyingGlassIcon className="size-3" />
                   </button>
                   <button
                     onClick={goToKeywordsPage(app, "/dashboard/keywords/performance")}
                     className="p-1 rounded-md text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
                     title={`Keyword Performance (${app.country.toUpperCase()})`}
                   >
-                    <ArrowTrendingUpIcon className="size-3.5" />
+                    <ArrowTrendingUpIcon className="size-3" />
                   </button>
                 </div>
+                {entries.length > 1 && (
+                  <button
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onRequestRemoveCountry(group, app);
+                    }}
+                    title={`Stop tracking ${app.country}`}
+                    className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-red-500 text-white opacity-0 ring-2 ring-[#141417] light:ring-white transition-opacity group-hover/country:opacity-100"
+                  >
+                    <XMarkIcon className="size-2.5 stroke-[3]" />
+                  </button>
+                )}
               </div>
             ) : null
           )}
@@ -319,7 +320,7 @@ function AppRow({
 
         <button
           onClick={() => onRequestDelete(group)}
-          className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-600 light:text-gray-400 hover:text-red-400 light:hover:text-red-600 hover:bg-red-500/10 transition-all"
+          className="shrink-0 opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-600 light:text-gray-400 hover:text-red-400 light:hover:text-red-600 hover:bg-red-500/10 transition-all"
           title="Remove app"
         >
           <TrashIcon className="size-4" />
