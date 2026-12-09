@@ -10,6 +10,7 @@ import {
   GlobeAltIcon,
   ChevronDownIcon,
   CheckIcon,
+  PencilSquareIcon,
   CheckCircleIcon,
   TrashIcon,
   XMarkIcon,
@@ -194,6 +195,9 @@ function AppRow({
   const allFrozen = entries.every((e) => e.status === "frozen");
   const selectApp = useSelectApp();
   const router = useRouter();
+  const [editingCountries, setEditingCountries] = useState(false);
+  const canEditCountries = entries.length > 1;
+  const showRemoveCountry = editingCountries && canEditCountries;
 
   // Scoped to one country entry, so the keyword pages open with that
   // country's tracked app selected rather than always the primary one.
@@ -278,29 +282,33 @@ function AppRow({
                   href={`/dashboard/apps/${app.id}/report`}
                   onClick={(e) => e.stopPropagation()}
                   title={app.status === "frozen" ? "Paused: over your plan's app limit. Upgrade to resume tracking." : `${app.country.toUpperCase()} report`}
-                  className="inline-flex items-center gap-1.5 rounded-l-lg pl-2 pr-1.5 py-1 text-xs font-medium text-gray-300 light:text-gray-700 hover:text-white light:hover:text-gray-900 hover:bg-white/[0.06] light:hover:bg-black/[0.04] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-gray-300 light:text-gray-700 hover:text-white light:hover:text-gray-900 hover:bg-white/[0.06] light:hover:bg-black/[0.04] transition-colors"
                 >
                   <span className="text-sm leading-none">{countryFlag(app.country)}</span>
                   {app.country}
                 </Link>
-                {/* Keyword shortcuts for this country */}
-                <div className="flex items-center gap-px border-l border-transparent group-hover/country:border-white/[0.08] light:group-hover/country:border-black/[0.08] px-0.5 opacity-0 group-hover/country:opacity-100 transition-opacity">
-                  <button
-                    onClick={goToKeywordsPage(app, "/dashboard/keywords/research")}
-                    className="p-1 rounded-md text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
-                    title={`Keyword Research (${app.country.toUpperCase()})`}
-                  >
-                    <MagnifyingGlassIcon className="size-3" />
-                  </button>
-                  <button
-                    onClick={goToKeywordsPage(app, "/dashboard/keywords/performance")}
-                    className="p-1 rounded-md text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
-                    title={`Keyword Performance (${app.country.toUpperCase()})`}
-                  >
-                    <ArrowTrendingUpIcon className="size-3" />
-                  </button>
-                </div>
-                {entries.length > 1 && (
+                {/* Keyword shortcuts: floating toolbar above the pill on hover, so pills stay compact */}
+                {!showRemoveCountry && (
+                  <div className="pointer-events-none absolute bottom-full left-1/2 z-20 -translate-x-1/2 pb-1 opacity-0 transition-opacity group-hover/country:pointer-events-auto group-hover/country:opacity-100">
+                    <div className="flex items-center gap-px rounded-lg bg-[#1c1c20] light:bg-white p-0.5 shadow-lg shadow-black/30 light:shadow-black/10 ring-1 ring-white/[0.1] light:ring-black/[0.08]">
+                      <button
+                        onClick={goToKeywordsPage(app, "/dashboard/keywords/research")}
+                        className="p-1 rounded-md text-gray-400 light:text-gray-500 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
+                        title={`Keyword Research (${app.country.toUpperCase()})`}
+                      >
+                        <MagnifyingGlassIcon className="size-3" />
+                      </button>
+                      <button
+                        onClick={goToKeywordsPage(app, "/dashboard/keywords/performance")}
+                        className="p-1 rounded-md text-gray-400 light:text-gray-500 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
+                        title={`Keyword Performance (${app.country.toUpperCase()})`}
+                      >
+                        <ArrowTrendingUpIcon className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {showRemoveCountry && (
                   <button
                     onClick={(e) => {
                       e.preventDefault();
@@ -308,7 +316,7 @@ function AppRow({
                       onRequestRemoveCountry(group, app);
                     }}
                     title={`Stop tracking ${app.country}`}
-                    className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-red-500 text-white opacity-0 ring-2 ring-[#141417] light:ring-white transition-opacity group-hover/country:opacity-100"
+                    className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-red-500 text-white ring-2 ring-[#141417] light:ring-white hover:bg-red-600 transition-colors"
                   >
                     <XMarkIcon className="size-2.5 stroke-[3]" />
                   </button>
@@ -317,6 +325,20 @@ function AppRow({
             ) : null
           )}
         </div>
+
+        {canEditCountries && (
+          <button
+            onClick={() => setEditingCountries((v) => !v)}
+            className={`shrink-0 p-1.5 rounded-lg transition-all ${
+              showRemoveCountry
+                ? "text-indigo-400 light:text-indigo-600 bg-indigo-500/10 hover:bg-indigo-500/20"
+                : "opacity-0 group-hover:opacity-100 text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10"
+            }`}
+            title={showRemoveCountry ? "Done editing countries" : "Edit countries"}
+          >
+            {showRemoveCountry ? <CheckIcon className="size-4" /> : <PencilSquareIcon className="size-4" />}
+          </button>
+        )}
 
         <button
           onClick={() => onRequestDelete(group)}
