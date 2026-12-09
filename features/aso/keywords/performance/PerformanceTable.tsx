@@ -404,7 +404,7 @@ export function PerformanceTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
-      <CardHeader title="Keyword Performance" count={keywords.length}>
+      <CardHeader title="Keyword Performance" count={keywordLists?.locked ? keywords.length : undefined}>
         {keywordLists && (
           <KeywordListSelector
             lists={keywordLists.state}

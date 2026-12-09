@@ -511,7 +511,7 @@ export default function KeywordSimulator() {
             <div className="p-6">
               <div className="rounded-2xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
                 {!loadingKeywords && keywords.length > 0 && (
-                  <CardHeader title="Tracked keywords" count={shownRows.length}>
+                  <CardHeader title="Tracked keywords">
                     <KeywordListSelector
                       lists={keywordLists}
                       totalCount={keywords.length}

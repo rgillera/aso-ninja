@@ -148,7 +148,7 @@ export function BidSuggestionsTable({ rows, keywordLists }: Props) {
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm overflow-hidden">
-      <CardHeader title="Bid suggestions" count={rows.length}>
+      <CardHeader title="Bid suggestions">
         {keywordLists && (
           <KeywordListSelector
             lists={keywordLists.state}

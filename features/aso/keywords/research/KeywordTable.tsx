@@ -791,7 +791,7 @@ export function KeywordTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm transition-all">
-      <CardHeader title="Tracked keywords" count={keywords.length}>
+      <CardHeader title="Tracked keywords" count={keywordLists?.locked ? keywords.length : undefined}>
         {keywordLists && (
           <KeywordListSelector
             lists={keywordLists.state}

@@ -264,7 +264,7 @@ export function RankedTable({
 
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
-      <CardHeader title="Ranked Keywords" count={keywords.length}>
+      <CardHeader title="Ranked Keywords">
         {keywordLists && (
           <KeywordListSelector
             lists={keywordLists.state}

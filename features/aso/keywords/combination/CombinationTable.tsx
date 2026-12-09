@@ -190,7 +190,7 @@ export function CombinationTable({
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
       {keywordLists && (
-        <CardHeader title="Long tail groups" count={groups.length}>
+        <CardHeader title="Long tail groups">
           <KeywordListSelector
             lists={keywordLists.state}
             totalCount={keywordLists.totalCount}
