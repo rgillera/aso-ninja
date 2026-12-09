@@ -183,9 +183,12 @@ function AppRow({
   connected,
   onRequestDelete,
   onRequestRemoveCountry,
+  isLast = false,
 }: {
   group: AppGroup;
   connected: boolean;
+  /** Last row in the card: open the shortcut toolbar upward so the card's overflow-hidden doesn't clip it. */
+  isLast?: boolean;
   onRequestDelete: (group: AppGroup) => void;
   onRequestRemoveCountry: (group: AppGroup, entry: App) => void;
 }) {
@@ -287,9 +290,9 @@ function AppRow({
                   <span className="text-sm leading-none">{countryFlag(app.country)}</span>
                   {app.country}
                 </Link>
-                {/* Keyword shortcuts: floating toolbar above the pill on hover, so pills stay compact */}
+                {/* Keyword shortcuts: floating toolbar below the pill on hover, so pills stay compact */}
                 {!showRemoveCountry && (
-                  <div className="pointer-events-none absolute bottom-full left-1/2 z-20 -translate-x-1/2 pb-1 opacity-0 transition-opacity group-hover/country:pointer-events-auto group-hover/country:opacity-100">
+                  <div className={`pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 ${isLast ? "bottom-full pb-1" : "top-full pt-1"} opacity-0 transition-opacity group-hover/country:pointer-events-auto group-hover/country:opacity-100`}>
                     <div className="flex items-center gap-px rounded-lg bg-[#1c1c20] light:bg-white p-0.5 shadow-lg shadow-black/30 light:shadow-black/10 ring-1 ring-white/[0.1] light:ring-black/[0.08]">
                       <button
                         onClick={goToKeywordsPage(app, "/dashboard/keywords/research")}
@@ -326,19 +329,23 @@ function AppRow({
           )}
         </div>
 
-        {canEditCountries && (
-          <button
-            onClick={() => setEditingCountries((v) => !v)}
-            className={`shrink-0 p-1.5 rounded-lg transition-all ${
-              showRemoveCountry
-                ? "text-indigo-400 light:text-indigo-600 bg-indigo-500/10 hover:bg-indigo-500/20"
-                : "opacity-0 group-hover:opacity-100 text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10"
-            }`}
-            title={showRemoveCountry ? "Done editing countries" : "Edit countries"}
-          >
-            {showRemoveCountry ? <CheckIcon className="size-4" /> : <PencilSquareIcon className="size-4" />}
-          </button>
-        )}
+        {/* Always rendered so pills line up across rows; hidden when there's only one country */}
+        <button
+          onClick={() => setEditingCountries((v) => !v)}
+          disabled={!canEditCountries}
+          aria-hidden={!canEditCountries}
+          tabIndex={canEditCountries ? undefined : -1}
+          className={`shrink-0 p-1.5 rounded-lg transition-all ${
+            !canEditCountries
+              ? "invisible"
+              : showRemoveCountry
+              ? "text-indigo-400 light:text-indigo-600 bg-indigo-500/10 hover:bg-indigo-500/20"
+              : "opacity-0 group-hover:opacity-100 text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10"
+          }`}
+          title={showRemoveCountry ? "Done editing countries" : "Edit countries"}
+        >
+          {showRemoveCountry ? <CheckIcon className="size-4" /> : <PencilSquareIcon className="size-4" />}
+        </button>
 
         <button
           onClick={() => onRequestDelete(group)}
@@ -594,11 +601,12 @@ export default function MyApps({ apps, workspaceId, connectedAppIds }: Props) {
               <div className="px-5 py-10 text-center text-sm text-gray-600 light:text-gray-400">No apps match your filters.</div>
             ) : (
               <div className="divide-y divide-white/[0.07] light:divide-black/[0.08]">
-                {pageGroups.map((group) => (
+                {pageGroups.map((group, i) => (
                   <AppRow
                     key={group.key}
                     group={group}
                     connected={connectedIds.has(group.primary.id)}
+                    isLast={i === pageGroups.length - 1}
                     onRequestDelete={setPendingDelete}
                     onRequestRemoveCountry={(group, entry) => setPendingCountryRemoval({ group, entry })}
                   />
