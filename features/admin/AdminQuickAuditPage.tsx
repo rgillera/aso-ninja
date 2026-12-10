@@ -16,9 +16,6 @@ const MAX_PICKS = 3;
 // Booking link from NEXT_PUBLIC_CALENDLY_URL (Vercel env). Shown as the
 // Calendly field placeholder and used when the field is left empty.
 const DEFAULT_CALENDLY = process.env.NEXT_PUBLIC_CALENDLY_URL ?? "";
-// The 2nd audit (follow-up) always books through NEXT_PUBLIC_CALENDLY_URL,
-// whatever link was saved with the first email (older audits carry the old URL).
-const SECOND_AUDIT_BOOKING = process.env.NEXT_PUBLIC_CALENDLY_URL ?? "";
 
 const CATEGORY_LABEL: Record<AuditFinding["category"], string> = {
   keywords: "Keywords",
@@ -79,7 +76,7 @@ function buildEmailBody(r: QuickAuditResult, picked: AuditFinding[], firstName: 
       "You'll leave with a clear plan you can act on yourself, whether we work together or not.",
       "",
       "Book a time here:",
-      SECOND_AUDIT_BOOKING,
+      link,
       "",
       "If now isn't the right time, no worries. This is my last note, and both audits are yours to keep either way.",
     ].join("\n");
