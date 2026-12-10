@@ -27,12 +27,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <>
-      {/* Sets <html data-theme> before first paint so a light-theme account doesn't flash the dark styling on load — see app/dashboard/layout.tsx for the same pattern. */}
-      {initialTheme === "light" && (
-        <script
-          dangerouslySetInnerHTML={{ __html: `document.documentElement.setAttribute('data-theme','light')` }}
-        />
-      )}
       <ThemeProvider initialTheme={initialTheme}>
         <AdminShell>{children}</AdminShell>
       </ThemeProvider>

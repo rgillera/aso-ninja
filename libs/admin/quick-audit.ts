@@ -38,7 +38,7 @@ import { estimateDailySearches } from "@/libs/keyword-impressions";
 import { findRankIdx } from "@/libs/keyword-rank-match";
 import { generateText, generateTextWithImages, type InlineImage } from "@/libs/gemini";
 import { scoreAppsRelevancyBatch } from "@/libs/keyword-relevancy";
-import { ALL_STOP_WORDS } from "@/libs/stopWords";
+import { extractTerms as extractListingTerms, NO_SPACE_SCRIPT } from "@/libs/listing-terms";
 import { COUNTRY_MAP } from "@/libs/countries";
 
 export type AuditStore = "ios" | "android";
@@ -98,7 +98,6 @@ export function parseAppInput(raw: string, countryOverride?: string): { store: A
 // ── Text helpers ────────────────────────────────────────────────────────────
 
 const segmenter = new Intl.Segmenter("und", { granularity: "word" });
-const NO_SPACE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 // Words every listing uses that nobody searches on their own. "app" and
 // "game" (and their translations) are also matched by the stores for every
 // listing (Apple indexes them, plus the category, automatically), so
@@ -119,18 +118,9 @@ function isOneWord(term: string) {
   return words(term).length < 2;
 }
 
-function isKeywordWord(w: string) {
-  return w.length >= 2 && !ALL_STOP_WORDS.has(w) && !FILLER.has(w) && !/^\d+$/.test(w);
-}
-
+// Listing terms minus FILLER (see libs/listing-terms.ts).
 function extractTerms(text: string): string[] {
-  const ws = words(text);
-  const terms = new Set(ws.filter(isKeywordWord));
-  for (let i = 0; i < ws.length - 1; i++) {
-    const a = ws[i], b = ws[i + 1];
-    if (isKeywordWord(a) && isKeywordWord(b)) terms.add(NO_SPACE_SCRIPT.test(a) && NO_SPACE_SCRIPT.test(b) ? a + b : `${a} ${b}`);
-  }
-  return [...terms];
+  return extractListingTerms(text, { exclude: FILLER });
 }
 
 // The part of a title before its tagline: "Calm: Sleep & Meditation" → "Calm".

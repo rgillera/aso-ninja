@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractIosSubtitle } from "@/libs/store/appstore";
 import { playLang } from "@/libs/store/play-language";
-import { appleFetch } from "@/libs/store/apple-search";
+import { appleFetch, fetchAppStoreHtml } from "@/libs/store/apple-search";
+import { decodeHtmlEntities } from "@/libs/html-entities";
 
 // Client-fetchable subset of what app/dashboard/apps/[id]/preview/page.tsx's
 // fetchItunesData/fetchGooglePlayData compute server-side — just subtitle +
@@ -9,20 +10,11 @@ import { appleFetch } from "@/libs/store/apple-search";
 // apps that don't (yet) have an `apps` table row, so it works the same for a
 // followed app or one still being previewed.
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
-async function fetchIosAppPage(storeId: string, country: string): Promise<string | null> {
-  try {
-    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": UA } });
-    return await res.text();
-  } catch { return null; }
-}
-
 async function fetchIosSubtitleAndDescription(storeId: string, country: string): Promise<{ subtitle: string; description: string } | null> {
   try {
     const [apiRes, html] = await Promise.all([
       appleFetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`),
-      fetchIosAppPage(storeId, country),
+      fetchAppStoreHtml(storeId, country),
     ]);
     const json = await apiRes.json();
     const r = json.results?.[0];
@@ -32,10 +24,6 @@ async function fetchIosSubtitleAndDescription(storeId: string, country: string):
       description: (r.description ?? "") as string,
     };
   } catch { return null; }
-}
-
-function decodeHtmlEntities(s: string) {
-  return s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
 }
 
 async function fetchAndroidSubtitleAndDescription(packageId: string, country: string): Promise<{ subtitle: string; description: string; ratingCount: number | null } | null> {

@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/libs/supabase/server";
-import { createAdminClient } from "@/libs/supabase/admin";
-import { syncAppDownloads } from "@/libs/store-connections/sync";
+import { resolveAppId } from "@/libs/resolve-app";
 
 // POST /api/ai-visibility/save
 // Body: { prompts, workspaceId, appId?, bundleId?, storeId?, appName?, iconUrl?, store?, country? }
 //
-// App-resolution block mirrors /api/keywords/save/route.ts exactly — a user
-// can add a tracked prompt from a previewed-but-not-yet-followed app, so the
-// same upsert-or-resolve flow is needed here too.
+// A prompt can be added from a previewed, not yet followed app, so the app is
+// resolved the same way as a keyword save (libs/resolve-app.ts).
 export async function POST(request: NextRequest) {
   const body = await request.json();
   const { prompts, workspaceId, appId: clientAppId, bundleId, storeId, appName, iconUrl, store, country } = body as {
@@ -29,40 +27,10 @@ export async function POST(request: NextRequest) {
 
   const supabase = await createClient();
 
-  // 1. Resolve appId — prefer client-provided ID, then upsert, then lookup
-  let appId: string | undefined = clientAppId;
-
-  if (!appId && bundleId && storeId && appName && store) {
-    const normalCountry = (country ?? "us").toUpperCase();
-
-    const { data: app, error: appErr } = await supabase
-      .from("apps")
-      .upsert(
-        { workspace_id: workspaceId, name: appName, store, bundle_id: bundleId, store_id: storeId, icon_url: iconUrl ?? null, country: normalCountry, updated_at: new Date().toISOString() },
-        { onConflict: "workspace_id,store,bundle_id,country" }
-      )
-      .select("id")
-      .single();
-
-    if (appErr) return NextResponse.json({ error: appErr.message }, { status: 403 });
-    if (app) {
-      appId = app.id;
-
-      const admin = createAdminClient();
-      const { data: connection } = await admin
-        .from("app_store_connections")
-        .select("status, last_synced_on")
-        .eq("app_id", appId!)
-        .maybeSingle();
-      if (connection?.status === "connected" && !connection.last_synced_on) {
-        await syncAppDownloads(appId!, admin).catch(() => {
-          // Best-effort — see app/api/apps/[id]/connect/route.ts's
-          // syncAllSiblingCountries for why a sync failure here must not
-          // fail the surrounding request.
-        });
-      }
-    }
-  }
+  // 1. Resolve appId (see libs/resolve-app.ts).
+  const resolved = await resolveAppId(supabase, workspaceId, { appId: clientAppId, bundleId, storeId, appName, iconUrl, store, country });
+  if (resolved.error) return NextResponse.json({ error: resolved.error }, { status: 403 });
+  const appId = resolved.appId;
 
   // 2. Upsert prompt text
   const normalised = prompts.map((p) => p.trim().replace(/\s+/g, " ")).filter(Boolean);

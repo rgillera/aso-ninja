@@ -17,7 +17,7 @@ export type RelevancyResult = { score: number };
 
 // Moved to a Next-free module so the store worker can bundle it.
 import type { RawIosApp } from "@/libs/store/ios-search";
-import { appleFetch } from "@/libs/store/apple-search";
+import { appleFetch, fetchAppStorePage } from "@/libs/store/apple-search";
 export type { RawIosApp };
 export { searchIosLive } from "@/libs/store/ios-search";
 
@@ -430,14 +430,12 @@ Reply with ONLY a JSON object mapping each app number to its integer score, e.g.
 
 // ── App metadata ──────────────────────────────────────────────────────────────
 
-const IOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
 // The public iTunes API (search or lookup) has no "subtitle" field at all, so
 // it is scraped from the store page; see extractIosSubtitle for the matching.
 export async function fetchIosSubtitle(storeId: string, trackName: string, country: string): Promise<string> {
   if (!storeId) return "";
   try {
-    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": IOS_UA } });
+    const res = await fetchAppStorePage(storeId, country);
     const html = await res.text();
     return extractIosSubtitle(html, trackName, storeId);
   } catch { return ""; }

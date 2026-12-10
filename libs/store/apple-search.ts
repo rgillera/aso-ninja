@@ -85,3 +85,22 @@ export async function appleFetch(url: string, { headers }: { headers?: Record<st
   if (proxied) return proxied;
   return fetch(url, { headers, cache: "no-store" });
 }
+
+// A desktop browser UA: apps.apple.com serves a stripped page to unknown clients.
+const APP_PAGE_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+// The public App Store web page of a listing. It holds what the iTunes API
+// doesn't: subtitle, screenshot set, preview video, privacy policy link.
+export function fetchAppStorePage(storeId: string | number, country: string): Promise<Response> {
+  return appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": APP_PAGE_UA } });
+}
+
+// The same page as HTML, or null when it couldn't be loaded.
+export async function fetchAppStoreHtml(storeId: string | number, country: string): Promise<string | null> {
+  try {
+    const res = await fetchAppStorePage(storeId, country);
+    return res.ok ? await res.text() : null;
+  } catch {
+    return null;
+  }
+}

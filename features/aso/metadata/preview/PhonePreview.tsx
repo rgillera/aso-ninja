@@ -174,7 +174,7 @@ function IosPreview({ app, dark, storeData, videoUrl }: { app: App; dark: boolea
         {releaseNotes && (
           <div className={`px-5 py-4 border-t ${border} ${bg}`}>
             <div className="flex items-center justify-between mb-2">
-              <p className={`text-sm font-bold ${text}`}>What's New</p>
+              <p className={`text-sm font-bold ${text}`}>What&apos;s New</p>
               <span className={`text-[10px] ${subtext}`}>Version history</span>
             </div>
             <p className={`text-xs leading-relaxed line-clamp-3 ${subtext}`}>{releaseNotes}</p>

@@ -161,6 +161,7 @@ export default function RankedKeywordsPage() {
   useEffect(() => {
     const storeId = activeApp?.store_id;
     if (!storeId || isLocked) return;
+    let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({
       storeId,
@@ -170,11 +171,13 @@ export default function RankedKeywordsPage() {
     fetch(`/api/keywords/ranked?${params}`)
       .then((r) => r.json())
       .then((data: RankedKeywordsResult) => {
+        if (cancelled) return;
         setKeywords(data.keywords ?? []);
         setHistory(data.history ?? []);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; setLoading(false); };
   }, [activeApp?.store_id, activeApp?.store, activeApp?.country, isLocked]);
 
   // The open list narrows the table and the Ranked Over Time chart.

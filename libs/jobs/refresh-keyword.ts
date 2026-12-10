@@ -1,10 +1,9 @@
 import { createAdminClient } from "@/libs/supabase/admin";
 import { appleSearchFetch } from "@/libs/store/apple-search";
-import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import { computeIosVolumeAndDiff, computeAndroidTitleVolume, androidTop5Difficulty } from "@/libs/keyword-volume";
 import { resolveIosVolume, resolveAndroidVolume } from "@/libs/keyword-autocomplete";
-import { recomputeOpportunity } from "@/libs/keyword-volume";
+import { rankInResults, scoreTrackedRow, dropFrozenLinks } from "@/libs/keyword-metrics-row";
 import { getWebPushClient } from "@/libs/webpush";
 import { searchIosLive } from "@/libs/store/ios-search";
 import { persistIpadRank } from "@/libs/store/ipad-rank";
@@ -99,7 +98,7 @@ export async function clearCheckFailure(supabase: AdminClient, term: string, sto
 // this upsert bumps updated_at, which keeps the metrics route's 7-day cache
 // fresh forever for a tracked keyword, so without it keyword_metrics.volume
 // would stay frozen at whatever it was when the keyword was first added.
-// Same matching logic same matching logic (findRankIdx) the live /api/keywords/metrics
+// Same matching logic (rankInResults) as the live /api/keywords/metrics
 // route uses, closing the staleness gap between keyword_metrics.rank and
 // keyword_rankings_history.position from up to 7 days down to ~1 day.
 async function refreshKeywordMetrics(
@@ -122,22 +121,8 @@ async function refreshKeywordMetrics(
 
   if (!allRows?.length) return;
 
-  // keywords.status is active while any app tracks the term actively, so it
-  // can't tell that this particular app's link is paused over the plan's
-  // keyword limit (keywords count per app). Skip those pairs.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: frozenLinks } = await (supabase as any)
-    .from("app_keywords")
-    .select("app_id, keyword_id")
-    .eq("status", "frozen")
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .in("app_id", [...new Set((allRows as any[]).map((r) => r.app_id))])
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .in("keyword_id", [...new Set((allRows as any[]).map((r) => r.keyword_id))]);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const frozen = new Set(((frozenLinks ?? []) as any[]).map((l) => `${l.app_id}:${l.keyword_id}`));
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = (allRows as any[]).filter((r) => !frozen.has(`${r.app_id}:${r.keyword_id}`));
+  const rows = await dropFrozenLinks(supabase, allRows as any[]);
   if (!rows.length) return;
 
   // names is the whole result list, so its length is the results count. A
@@ -164,16 +149,14 @@ async function refreshKeywordMetrics(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const updates = (rows as any[]).filter((row) => !ipadRows.includes(row) || ipadRanks.has(row.app_id)).map((row) => {
-    const rankIdx = findRankIdx(names, row.apps.name, ids, row.apps.store_id);
-    const rank    = ipadRanks.has(row.app_id) ? ipadRanks.get(row.app_id) ?? null : rankIdx >= 0 ? rankIdx + 1 : null;
+    const rank    = ipadRanks.has(row.app_id) ? ipadRanks.get(row.app_id) ?? null : rankInResults(names, ids, row.apps);
     const rowDiff = diff ?? row.diff ?? 0;
-    const chance  = computeChance(rowDiff, rank, restricted);
+    const { chance, opportunity } = scoreTrackedRow(row, { rank, volume, diff: rowDiff, restricted });
 
     if (isSignificantRankChange(row.rank, rank)) {
       changes.push({ appId: row.app_id, appName: row.apps.name, term, previousRank: row.rank, rank: rank! });
     }
 
-    const opportunity = recomputeOpportunity(row, volume, chance);
     return { app_id: row.app_id, keyword_id: row.keyword_id, rank, chance, volume, diff: rowDiff, opportunity, results, updated_at: new Date().toISOString() };
   });
 
@@ -270,6 +253,17 @@ export async function notifyRankChanges(supabase: AdminClient, changes: Signific
 
 export type RefreshOutcome = "ok" | "failed" | "rate_limited";
 
+// Defaults are the worker's. The admin force refresh (features/admin/actions.ts)
+// sets fresh (skip the cached volume score, or a forced refresh would hand
+// back last week's) and viaWorkers (it runs on Vercel, so Apple calls go
+// through the workers like every other Vercel-side Apple search). onDone gets
+// the results count and volume of a successful refresh.
+export type RefreshOptions = {
+  fresh?: boolean;
+  viaWorkers?: boolean;
+  onDone?: (r: { results: number; volume: number }) => void;
+};
+
 // "rate_limited" is Apple's per-IP 403, not this term's fault, so it isn't
 // recorded as a failure: the caller pauses its iOS requests and retries later.
 // Any other failure is recorded (backoff) and returns "failed".
@@ -277,16 +271,15 @@ export async function refreshKeyword(
   supabase: AdminClient,
   { term, store, country }: { term: string; store: string; country: string },
   changes: SignificantChange[],
+  opts: RefreshOptions = {},
 ): Promise<RefreshOutcome> {
   const today = new Date().toISOString().split("T")[0];
 
   try {
     if (store === "ios") {
       const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&limit=200&country=${country}`;
-      // Direct, never via the workers: on the worker this is its own (low
-      // priority) queue, and the Vercel cron is the fallback for when the
-      // workers are down, so it mustn't depend on them.
-      const res = await withQuickRetry(`ios "${term}" (${country})`, () => appleSearchFetch(url, { useWorkers: false }));
+      // On the worker: direct, since this is its own (low priority) queue.
+      const res = await withQuickRetry(`ios "${term}" (${country})`, () => appleSearchFetch(url, { useWorkers: opts.viaWorkers ?? false }));
 
       if (!res.ok) {
         if (res.status === 403) return "rate_limited";
@@ -309,7 +302,7 @@ export async function refreshKeyword(
       const { volume: ratingVolume, diff } = computeIosVolumeAndDiff(apps, term);
       // Autocomplete popularity when available; rating-count estimate otherwise
       // (unsupported country, Apple hints error) — see libs/keyword-autocomplete.ts.
-      const volume = await resolveIosVolume(supabase, term, country, ratingVolume, { apps });
+      const volume = await resolveIosVolume(supabase, term, country, ratingVolume, { apps, fresh: opts.fresh });
 
       await supabase.from("keyword_volume_history").upsert(
         { term, store: "ios", country, score: volume, diff, raw_apps: apps, recorded_on: today },
@@ -333,6 +326,7 @@ export async function refreshKeyword(
       // No results means no top-5 ratings to score diff from.
       await refreshKeywordMetrics(supabase, term, "ios", country, volume, apps.length ? diff : null, apps.map((a) => a.trackName), apps.map((a) => a.trackId), changes);
       await clearCheckFailure(supabase, term, store, country);
+      opts.onDone?.({ results: apps.length, volume });
       return "ok";
     } else if (store === "android") {
       const gplay = await import("google-play-scraper");
@@ -345,7 +339,7 @@ export async function refreshKeyword(
 
       // Play suggest popularity (letter-by-letter, same walk as iOS), with the
       // title-match/result-count estimate as fallback — see libs/keyword-autocomplete.ts.
-      const volume = await resolveAndroidVolume(supabase, term, country, computeAndroidTitleVolume(apps, term));
+      const volume = await resolveAndroidVolume(supabase, term, country, computeAndroidTitleVolume(apps, term), { fresh: opts.fresh });
 
       // Top-5 detail lookups: diff, plus update dates for Beatable spots.
       const { details: top5Details, diff, resolvedCount } = await androidTop5Difficulty(api, apps, country);
@@ -373,6 +367,7 @@ export async function refreshKeyword(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await refreshKeywordMetrics(supabase, term, "android", country, volume, resolvedCount ? diff : null, apps.map((a: any) => a.title ?? ""), apps.map((a: any) => a.appId), changes);
       await clearCheckFailure(supabase, term, store, country);
+      opts.onDone?.({ results: apps.length, volume });
       return "ok";
     }
     console.warn(`[refresh] "${term}" (${country}) failed: unknown store "${store}"`);

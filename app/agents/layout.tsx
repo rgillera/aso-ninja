@@ -30,11 +30,6 @@ export default async function AgentsLayout({ children }: { children: React.React
 
   return (
     <>
-      {initialTheme === "light" && (
-        <script
-          dangerouslySetInnerHTML={{ __html: `document.documentElement.setAttribute('data-theme','light')` }}
-        />
-      )}
       <ThemeProvider initialTheme={initialTheme}>
         <AgentsShell canManage={canManage}>{children}</AgentsShell>
       </ThemeProvider>

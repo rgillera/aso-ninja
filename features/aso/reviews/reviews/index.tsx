@@ -55,6 +55,7 @@ export default function ReviewsDashboardPage() {
     if (loadedKey.current === key) return;
     loadedKey.current = key;
 
+    let cancelled = false, settled = false;
     const t = setTimeout(() => {
       setLoading(true);
       const params = new URLSearchParams({
@@ -68,11 +69,18 @@ export default function ReviewsDashboardPage() {
       });
       fetch(`/api/reviews/list?${params}`)
         .then((r) => r.json())
-        .then((data: ReviewsResult) => setResult(data))
-        .catch(() => setResult(null))
-        .finally(() => setLoading(false));
+        .then((data: ReviewsResult) => { if (!cancelled) setResult(data); })
+        .catch(() => { if (!cancelled) setResult(null); })
+        .finally(() => { settled = true; if (!cancelled) setLoading(false); });
     }, 300);
-    return () => clearTimeout(t);
+    // Superseded (another app, or the debounce cut short): drop its response,
+    // and let the next run for this key load again if it never landed.
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+      setLoading(false);
+      if (!settled) loadedKey.current = undefined;
+    };
   }, [activeApp?.id, activeApp?.store, activeApp?.country, activeApp?.store_id, activeApp?.bundle_id, from, to, isLocked]);
 
   if (isLocked) {

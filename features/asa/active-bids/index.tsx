@@ -14,6 +14,7 @@ import { FeatureLocked } from "@/features/subscription/FeatureLocked";
 import { isPlanAtLeast } from "@/features/subscription/planTiers";
 import { ActiveBidsTable } from "./ActiveBidsTable";
 import type { AsaConnectionStatus, AsaKeywordRow } from "@/libs/asa-connections/types";
+import { useLatestRequest } from "@/features/dashboard/useLatestRequest";
 
 function NoAppSelected() {
   const resolving = useActiveAppResolving();
@@ -61,31 +62,41 @@ export default function ActiveBidsPage() {
   const [kwError, setKwError] = useState<string | null>(null);
   const [reportWarning, setReportWarning] = useState<string | null>(null);
 
+  // Only the latest call's response is applied (see useLatestRequest).
+  const nextConnRequest = useLatestRequest();
   const loadConnection = useCallback(() => {
+    const isLatest = nextConnRequest();
     if (!workspaceId) return;
     return fetch(`/api/asa/connect?workspaceId=${workspaceId}`)
       .then((r) => r.json())
-      .then((data: AsaConnectionStatus) => setConnection(data))
-      .catch(() => setConnection({ connected: false }))
-      .finally(() => setConnLoading(false));
-  }, [workspaceId]);
+      .then((data: AsaConnectionStatus) => { if (isLatest()) setConnection(data); })
+      .catch(() => { if (isLatest()) setConnection({ connected: false }); })
+      .finally(() => { if (isLatest()) setConnLoading(false); });
+  }, [workspaceId, nextConnRequest]);
 
   useEffect(() => { loadConnection(); }, [loadConnection]);
 
+  // Plain values, so the callback's deps match exactly what it reads.
+  const appId = activeApp?.id;
+  const appStore = activeApp?.store;
+  const connected = connection?.connected;
+  const nextKwRequest = useLatestRequest();
   const loadKeywords = useCallback(() => {
-    if (!activeApp?.id || activeApp.store !== "ios" || !connection?.connected) return;
+    const isLatest = nextKwRequest();
+    if (!appId || appStore !== "ios" || !connected) { setKwLoading(false); return; }
     setKwLoading(true);
     setKwError(null);
-    fetch(`/api/asa/keywords?appId=${activeApp.id}`)
+    fetch(`/api/asa/keywords?appId=${appId}`)
       .then((r) => r.json())
       .then((data: { keywords?: AsaKeywordRow[]; reportWarning?: string | null; error?: string }) => {
+        if (!isLatest()) return;
         if (data.error) { setKwError(data.error); return; }
         setKeywords(data.keywords ?? []);
         setReportWarning(data.reportWarning ?? null);
       })
-      .catch(() => setKwError("Couldn't reach the server."))
-      .finally(() => setKwLoading(false));
-  }, [activeApp?.id, activeApp?.store, connection?.connected]);
+      .catch(() => { if (isLatest()) setKwError("Couldn't reach the server."); })
+      .finally(() => { if (isLatest()) setKwLoading(false); });
+  }, [appId, appStore, connected, nextKwRequest]);
 
   useEffect(() => { loadKeywords(); }, [loadKeywords]);
 

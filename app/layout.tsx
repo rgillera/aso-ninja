@@ -4,7 +4,6 @@ import { Analytics } from "@vercel/analytics/react";
 import { GoogleAdsTag } from "@/components/GoogleAdsTag";
 import MaintenancePage from "@/components/MaintenancePage";
 import { siteDescription, siteTitle } from "@/libs/seo";
-// @ts-ignore: Allow side-effect CSS import without type declarations
 import "./globals.css";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://appaso.io";
@@ -78,10 +77,14 @@ export const metadata: Metadata = {
   },
 };
 
+const THEME_SCRIPT =
+  "if(/^\\/(dashboard|admin|agents)(\\/|$)/.test(location.pathname)&&!/(^|; )theme=dark(;|$)/.test(document.cookie))" +
+  "document.documentElement.setAttribute('data-theme','light')";
+
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: ReactNode;
 }>) {
   return (
     <html
@@ -89,7 +92,7 @@ export default function RootLayout({
       className="h-full antialiased"
       // The dashboard's theme toggle (features/dashboard/ThemeContext.tsx) sets
       // data-theme on this element out of band — via a synchronous inline
-      // script (app/dashboard/layout.tsx) before hydration, and via a plain
+      // script (THEME_SCRIPT below) before hydration, and via a plain
       // DOM call afterward — specifically so a light-mode session (the
       // product default) never flashes the CSS's built-in dark styling.
       // Both intentionally run before/outside
@@ -102,6 +105,19 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        {/*
+          Sets <html data-theme="light"> before first paint on the app's
+          themed pages (dashboard, admin, agents), from the same "theme"
+          cookie their layouts read (light unless it's "dark"). Without it,
+          a light session would flash the CSS's built-in dark styling until
+          ThemeProvider's effect runs after hydration. Lives here, not in
+          those layouts: the root layout is only rendered on the server, so
+          React never creates this tag on the client (a <script> a layout
+          renders during client navigation never runs, and React warns
+          about it). Reads the cookie in the browser, so this layout and
+          every static page stay static.
+        */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="stylesheet" href={FONT_STYLESHEET} />

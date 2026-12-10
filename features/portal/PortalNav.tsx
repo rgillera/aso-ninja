@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Bars3Icon, XMarkIcon } from "@heroicons/react/24/outline";
 
 const links = [
@@ -30,7 +31,7 @@ export default function PortalNav({ isAuthenticated }: { isAuthenticated: boolea
       }`}
     >
       <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <a href="/" className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2">
           <span className="flex items-end gap-0.5 rounded-lg bg-gray-950 p-1.5">
             <span className="h-2.5 w-1 rounded-sm bg-indigo-500" />
             <span className="h-4 w-1 rounded-sm bg-indigo-400" />
@@ -39,7 +40,7 @@ export default function PortalNav({ isAuthenticated }: { isAuthenticated: boolea
           <span className="text-lg font-bold tracking-tight text-gray-950">
             App<span className="text-indigo-600">ASO</span>
           </span>
-        </a>
+        </Link>
 
         <div className="hidden lg:flex items-center gap-1">
           {links.map((l) => (

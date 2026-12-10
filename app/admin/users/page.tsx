@@ -74,6 +74,31 @@ async function fetchAllWorkspaceIds(
   return all;
 }
 
+type PlanBadge = { slug: string; name: string; proTrialEndsAt: string | null };
+
+// Each user's active/trialing plan for the badges. A signup Pro trial only
+// counts while they're still on free and it hasn't ended (mirrors
+// get_effective_plan). Outside the component: it reads the clock, and this
+// page is rendered per request anyway.
+function activePlansByUser(
+  subscriptions: { user_id: string; plan_id: string; pro_trial_ends_at: string | null }[],
+  planById: Map<string, { slug: string; name: string }>,
+): Map<string, PlanBadge> {
+  const nowMs = Date.now();
+  const byUser = new Map<string, PlanBadge>();
+  for (const s of subscriptions) {
+    const plan = planById.get(s.plan_id);
+    if (!plan) continue;
+    const onTrial = plan.slug === "free" && !!s.pro_trial_ends_at && new Date(s.pro_trial_ends_at).getTime() > nowMs;
+    byUser.set(s.user_id, {
+      slug: plan.slug,
+      name: onTrial ? "Pro trial" : plan.name,
+      proTrialEndsAt: onTrial ? s.pro_trial_ends_at : null,
+    });
+  }
+  return byUser;
+}
+
 export default async function Page() {
   const admin = createAdminClient();
 
@@ -145,20 +170,7 @@ export default async function Page() {
 
   // No active/trialing subscription row falls back to the free plan —
   // matches get_effective_plan's fallback in the DB.
-  // A signup Pro trial only counts while they're still on free (mirrors
-  // get_effective_plan).
-  const activePlanByUser = new Map<string, { slug: string; name: string; proTrialEndsAt: string | null }>();
-  const nowMs = Date.now();
-  for (const s of subscriptions ?? []) {
-    const plan = planById.get(s.plan_id);
-    if (!plan) continue;
-    const onTrial = plan.slug === "free" && !!s.pro_trial_ends_at && new Date(s.pro_trial_ends_at).getTime() > nowMs;
-    activePlanByUser.set(s.user_id, {
-      slug: plan.slug,
-      name: onTrial ? "Pro trial" : plan.name,
-      proTrialEndsAt: onTrial ? s.pro_trial_ends_at : null,
-    });
-  }
+  const activePlanByUser = activePlansByUser(subscriptions ?? [], planById);
 
   const rows: AdminUserRow[] = authUsers.map((u) => {
     const workspaceIds = ownedWorkspacesByUser.get(u.id) ?? [];

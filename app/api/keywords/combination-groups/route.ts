@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/libs/supabase/server";
+import { resolveAppId } from "@/libs/resolve-app";
 
 export type SavedCombinationChild = {
   term: string;
@@ -105,22 +106,9 @@ export async function POST(request: NextRequest) {
 
   const supabase = await createClient();
 
-  let appId: string | undefined = clientAppId;
-
-  if (!appId && bundleId && storeId && appName && store) {
-    const normalCountry = (country ?? "us").toUpperCase();
-    const { data: app, error: appErr } = await supabase
-      .from("apps")
-      .upsert(
-        { workspace_id: workspaceId, name: appName, store, bundle_id: bundleId, store_id: storeId, country: normalCountry, updated_at: new Date().toISOString() },
-        { onConflict: "workspace_id,store,bundle_id,country" }
-      )
-      .select("id")
-      .single();
-
-    if (appErr) return NextResponse.json({ error: appErr.message }, { status: 403 });
-    if (app) appId = app.id;
-  }
+  const resolved = await resolveAppId(supabase, workspaceId, { appId: clientAppId, bundleId, storeId, appName, store, country });
+  if (resolved.error) return NextResponse.json({ error: resolved.error }, { status: 403 });
+  const appId = resolved.appId;
 
   if (!appId) return NextResponse.json({ error: "Could not resolve app" }, { status: 400 });
 

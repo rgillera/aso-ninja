@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient, getImpersonation } from "@/libs/supabase/server";
@@ -80,45 +79,35 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <>
-      {/*
-        Sets <html data-theme> synchronously, before the browser paints
-        anything below it — ThemeProvider's own effect would only run after
-        hydration, which is one paint too late and would flash the CSS's
-        built-in dark styling at a user on light (the product default, for
-        both new users with no cookie yet and anyone who's opted into it).
-        Only emitted for "light": "dark" needs nothing since unprefixed
-        classes are the CSS default regardless of which theme is the
-        product default (see globals.css).
-      */}
-      {initialTheme === "light" && (
-        <script
-          dangerouslySetInnerHTML={{ __html: `document.documentElement.setAttribute('data-theme','light')` }}
-        />
-      )}
       {!impersonation && <MixpanelIdentify userId={user.id} email={user.email} />}
       {!impersonation && <ActivityHeartbeat />}
-      <Suspense>
-        <DashboardShell
-          workspaces={(workspaces ?? []) as Workspace[]}
-          allApps={(apps ?? []) as App[]}
-          lastAppId={lastAppId}
-          lastPreview={lastPreview}
-          lastWorkspaceId={lastWorkspaceId}
-          accessByWorkspace={accessByWorkspace}
-          roleByWorkspace={roleByWorkspace}
-          initialPlanSlug={initialPlanSlug}
-          initialWorkspaceLimit={initialWorkspaceLimit}
-          initialCompetitorLimit={initialCompetitorLimit}
-          initialTrialEndsAt={initialTrialEndsAt}
-          initialCanStartTrial={initialCanStartTrial}
-          initialShowOnboarding={initialShowOnboarding}
-          initialTheme={initialTheme}
-          initialSidebarCollapsed={initialSidebarCollapsed}
-          initialSidebarSections={initialSidebarSections}
-        >
-          {children}
-        </DashboardShell>
-      </Suspense>
+      {/*
+        No <Suspense> around the shell: the dashboard renders per request
+        (cookies), so DashboardShell's useSearchParams works without one, and
+        a boundary here made every page's redirect() stream as a client-side
+        redirect (200 + meta refresh) instead of a real 307, which tripped
+        "Rendered more hooks than during the previous render" in Next's router.
+      */}
+      <DashboardShell
+        workspaces={(workspaces ?? []) as Workspace[]}
+        allApps={(apps ?? []) as App[]}
+        lastAppId={lastAppId}
+        lastPreview={lastPreview}
+        lastWorkspaceId={lastWorkspaceId}
+        accessByWorkspace={accessByWorkspace}
+        roleByWorkspace={roleByWorkspace}
+        initialPlanSlug={initialPlanSlug}
+        initialWorkspaceLimit={initialWorkspaceLimit}
+        initialCompetitorLimit={initialCompetitorLimit}
+        initialTrialEndsAt={initialTrialEndsAt}
+        initialCanStartTrial={initialCanStartTrial}
+        initialShowOnboarding={initialShowOnboarding}
+        initialTheme={initialTheme}
+        initialSidebarCollapsed={initialSidebarCollapsed}
+        initialSidebarSections={initialSidebarSections}
+      >
+        {children}
+      </DashboardShell>
       {impersonation && <ImpersonationBanner email={impersonation.targetEmail} expiresAt={impersonation.expiresAt} />}
     </>
   );

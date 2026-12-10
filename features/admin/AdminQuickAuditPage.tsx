@@ -13,10 +13,12 @@ import { COUNTRIES, countryFlag } from "@/libs/countries";
 // (see pickDefault in libs/admin/quick-audit.ts); a third can be ticked.
 const MAX_PICKS = 3;
 
-const DEFAULT_CALENDLY = "https://cal.com/erik-baring-rqnemo/15min";
-// The 2nd audit (follow-up) always books through this link, whatever link
-// was saved with the first email (older audits carry the old Calendly URL).
-const SECOND_AUDIT_BOOKING = "https://cal.com/erik-baring-rqnemo/15min";
+// Booking link from NEXT_PUBLIC_CALENDLY_URL (Vercel env). Shown as the
+// Calendly field placeholder and used when the field is left empty.
+const DEFAULT_CALENDLY = process.env.NEXT_PUBLIC_CALENDLY_URL ?? "";
+// The 2nd audit (follow-up) always books through NEXT_PUBLIC_CALENDLY_URL,
+// whatever link was saved with the first email (older audits carry the old URL).
+const SECOND_AUDIT_BOOKING = process.env.NEXT_PUBLIC_CALENDLY_URL ?? "";
 
 const CATEGORY_LABEL: Record<AuditFinding["category"], string> = {
   keywords: "Keywords",
@@ -198,7 +200,7 @@ export default function AdminQuickAuditPage({ initialHistory }: { initialHistory
   const [url, setUrl] = useState("");
   const [country, setCountry] = useState("");
   const [firstName, setFirstName] = useState("");
-  const [calendly, setCalendly] = useState(DEFAULT_CALENDLY);
+  const [calendly, setCalendly] = useState("");
   const [mode, setMode] = useState<EmailMode>("audit");
   const [followupResult, setFollowupResult] = useState<QuickAuditResult | null>(null);
   const [followupSelected, setFollowupSelected] = useState<string[]>([]);
@@ -263,7 +265,7 @@ export default function AdminQuickAuditPage({ initialHistory }: { initialHistory
       setUrl(record.url);
       setCountry("");
       setFirstName(record.firstName);
-      setCalendly(record.calendly || DEFAULT_CALENDLY);
+      setCalendly(record.calendly ?? "");
       // Reopening an audit that already has a follow-up drafted lands on it.
       setMode(followup || record.followupResult ? "followup" : "audit");
       if (followup && !record.followupResult) await runFollowup(record.id);
@@ -274,7 +276,7 @@ export default function AdminQuickAuditPage({ initialHistory }: { initialHistory
     setUrl("");
     setCountry("");
     setFirstName("");
-    setCalendly(DEFAULT_CALENDLY);
+    setCalendly("");
     setMode("audit");
     setResult(null);
     setAuditId("");
@@ -426,7 +428,7 @@ export default function AdminQuickAuditPage({ initialHistory }: { initialHistory
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-6">
               <input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="First name" className={inputCls} />
-              <input value={calendly} onChange={(e) => setCalendly(e.target.value)} placeholder="Calendly link" className={inputCls} />
+              <input value={calendly} onChange={(e) => setCalendly(e.target.value)} placeholder={DEFAULT_CALENDLY || "Calendly link"} className={inputCls} />
             </div>
 
             {auditing && <p className="text-sm text-gray-500 mb-6">Reading the listing, finding competitors and checking keywords. This usually takes 10 to 60 seconds.</p>}

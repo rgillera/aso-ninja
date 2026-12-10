@@ -2,46 +2,18 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/libs/supabase/server";
 import AppPagePreview from "@/features/aso/metadata/preview/AppPagePreview";
 import type { App } from "@/libs/contracts";
-import { extractIosSubtitle } from "@/libs/store/appstore";
+import { extractIosSubtitle, extractIosScreenshots } from "@/libs/store/appstore";
 import { playLang } from "@/libs/store/play-language";
-import { appleFetch } from "@/libs/store/apple-search";
+import { appleFetch, fetchAppStoreHtml } from "@/libs/store/apple-search";
+import { decodeHtmlEntities } from "@/libs/html-entities";
 
 type PageProps = { params: Promise<{ id: string }> };
-
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
-// ─── iOS ─────────────────────────────────────────────────────────────────────
-
-const IOS_EXCLUDE = /Placeholder|AppIcon|Features|\{w\}x\{h\}/i;
-
-async function fetchIosAppPage(storeId: string, country: string): Promise<string | null> {
-  try {
-    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": UA } });
-    return await res.text();
-  } catch { return null; }
-}
-
-function extractIosScreenshots(html: string): string[] {
-  const re = /(https:\/\/is\d+-?ssl\.mzstatic\.com\/image\/thumb\/[^"'\s]+\/)(\d{2,4}x\d{3,4}bb(?:-\d+)?\.(?:webp|jpg|png))/g;
-  const seen = new Set<string>();
-  const results: string[] = [];
-  let m;
-  while ((m = re.exec(html)) !== null) {
-    const base = m[1];
-    if (IOS_EXCLUDE.test(base)) continue;
-    const [w, h] = m[2].split("x").map(Number);
-    if (h <= w) continue;
-    if (!seen.has(base)) { seen.add(base); results.push(`${base}400x650bb.webp`); }
-    if (results.length >= 6) break;
-  }
-  return results;
-}
 
 async function fetchItunesData(storeId: string, country: string) {
   try {
     const [apiRes, html] = await Promise.all([
       appleFetch(`https://itunes.apple.com/lookup?id=${storeId}&country=${country}`),
-      fetchIosAppPage(storeId, country),
+      fetchAppStoreHtml(storeId, country),
     ]);
     const json = await apiRes.json();
     const r = json.results?.[0];
@@ -60,10 +32,6 @@ async function fetchItunesData(storeId: string, country: string) {
 }
 
 // ─── Android ─────────────────────────────────────────────────────────────────
-
-function decodeHtmlEntities(s: string) {
-  return s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
-}
 
 async function fetchGooglePlayData(packageId: string, country: string) {
   try {

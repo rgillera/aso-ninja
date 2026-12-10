@@ -193,15 +193,20 @@ export function OnboardingWizard({ workspaceId, onDone }: Props) {
       workspaceId,
       onboarding: "1",
     });
+    // A late response for an app the user already switched away from must
+    // not show, nor auto-add that app's keywords.
+    let cancelled = false;
     fetch(`/api/keywords/ai-suggestions?${params}`)
       .then((r) => r.json())
       .then((data: AISuggestionsResult) => {
+        if (cancelled) return;
         const flat = flattenSuggestions(data);
         setSuggestions(flat);
         // Opt-out default: pre-add the top few instead of waiting for a tap.
         if (flat.length) saveTerms(flat.slice(0, AUTO_ADD_COUNT));
       })
-      .catch(() => setSuggestions([]));
+      .catch(() => { if (!cancelled) setSuggestions([]); });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.name, selected?.country, selected?.store, workspaceId]);
 

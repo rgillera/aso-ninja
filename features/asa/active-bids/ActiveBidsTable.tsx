@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { MagnifyingGlassIcon, ArrowDownTrayIcon } from "@heroicons/react/24/outline";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
 import type { AsaKeywordRow } from "@/libs/asa-connections/types";
+import { SortableTh } from "@/components/SortableTh";
 
 type Props = { rows: AsaKeywordRow[] };
 
@@ -65,15 +66,6 @@ export function ActiveBidsTable({ rows }: Props) {
     );
   }
 
-  const SortTh = ({ col, label, className = "" }: { col: SortKey; label: string; className?: string }) => (
-    <th
-      className={`px-3 py-2.5 text-left text-xs font-medium text-gray-500 cursor-pointer select-none hover:text-gray-300 light:hover:text-gray-700 transition-colors whitespace-nowrap ${className}`}
-      onClick={() => toggleSort(col)}
-    >
-      {label}{sortKey === col ? (sortAsc ? " ↑" : " ↓") : ""}
-    </th>
-  );
-
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm overflow-hidden">
       <div className="px-4 py-3 border-b border-white/[0.07] light:border-black/[0.08] flex flex-wrap items-center gap-2">
@@ -102,16 +94,16 @@ export function ActiveBidsTable({ rows }: Props) {
         <table className="w-full min-w-[920px] border-collapse">
           <thead>
             <tr className="border-b border-white/[0.07] light:border-black/[0.08]">
-              <SortTh col="campaignName" label="Campaign" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="campaignName" label="Campaign" />
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Ad Group</th>
-              <SortTh col="text" label="Keyword" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="text" label="Keyword" />
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Match Type</th>
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Status</th>
-              <SortTh col="bidAmount" label="Bid" />
-              <SortTh col="spend" label="Spend (30d)" />
-              <SortTh col="impressions" label="Impressions" />
-              <SortTh col="taps" label="Taps" />
-              <SortTh col="installs" label="Installs" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="bidAmount" label="Bid" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="spend" label="Spend (30d)" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="impressions" label="Impressions" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="taps" label="Taps" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="installs" label="Installs" />
             </tr>
           </thead>
           <tbody>

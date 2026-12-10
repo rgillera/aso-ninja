@@ -159,13 +159,16 @@ export default function KeywordResearchPage() {
           store: activeApp?.store ?? "ios",
           country: activeApp?.country ?? "us",
         });
+    let cancelled = false;
     fetch(`/api/competitors?${params}`)
       .then((r) => r.json())
       .then((data: { appId: string | null; competitors: CompetitorApp[] }) => {
+        if (cancelled) return;
         competitorsAppId.current = data.appId ?? undefined;
         setCompetitors(data.competitors ?? []);
       })
-      .catch(() => setCompetitors([]));
+      .catch(() => { if (!cancelled) setCompetitors([]); });
+    return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeApp?.id, activeApp?.bundle_id, activeApp?.store, activeApp?.country]);
 

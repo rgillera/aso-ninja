@@ -254,10 +254,14 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
     if (!storeId || !store || isLocked || loadedSubtitleFor.current === storeId) return;
     loadedSubtitleFor.current = storeId;
     const country = activeApp?.country ?? "us";
+    let cancelled = false, settled = false;
     fetch(`/api/keywords/app-metadata?storeId=${storeId}&store=${store}&country=${country}`)
       .then((r) => r.json())
-      .then((d) => setAppSubtitle(d?.subtitle ?? ""))
-      .catch(() => {});
+      .then((d) => { if (!cancelled) setAppSubtitle(d?.subtitle ?? ""); })
+      .catch(() => {})
+      .finally(() => { settled = true; });
+    // Dropped before it landed: let the next run fetch it again.
+    return () => { cancelled = true; if (!settled) loadedSubtitleFor.current = undefined; };
   }, [activeApp?.store_id, activeApp?.store, activeApp?.country, isLocked]);
 
   // Load tracked keywords from DB. Also re-fetches on window focus so that
@@ -277,10 +281,12 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
 
     if (!listUrl) return;
 
+    let cancelled = false;
     function refreshTracked() {
       fetch(listUrl!)
         .then((r) => r.json())
         .then(({ keywords: saved }: { keywords: SavedKeyword[] }) => {
+          if (cancelled) return;
           setTrackedKeywords(new Set((saved ?? []).map((s) => s.term.toLowerCase())));
           // Distinct keyword rows can carry the same displayed term — collapse
           // those so term-keyed UI (seed suggestion pills) doesn't choke on duplicates.
@@ -291,7 +297,7 @@ export default function KeywordCombinationPage({ dock }: { dock?: LongTailDock }
 
     refreshTracked();
     window.addEventListener("focus", refreshTracked);
-    return () => window.removeEventListener("focus", refreshTracked);
+    return () => { cancelled = true; window.removeEventListener("focus", refreshTracked); };
   }, [docked, activeApp?.id, activeApp?.bundle_id, workspaceId, isLocked]);
 
   async function handleAddSeeds(seeds: string[]) {

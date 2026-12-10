@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { enqueueAppleHintsRequest, createQueue } from "@/libs/apple-rate-limiter";
 import { playLang } from "@/libs/store/play-language";
 import { appleFetch } from "@/libs/store/apple-search";
+import { decodeHtmlEntities } from "@/libs/html-entities";
 
 // iOS keyword popularity estimated from App Store search autocomplete — the
 // same suggestion list the App Store app shows while typing. Popular
@@ -102,7 +103,7 @@ async function fetchAppleHints(prefix: string, storefront: number): Promise<stri
     // Plist XML — every suggestion is a <string> directly after <key>term</key>.
     const xml = await res.text();
     const hints = [...xml.matchAll(/<key>term<\/key>\s*<string>([^<]*)<\/string>/g)].map((m) =>
-      normalize(decodeXmlEntities(m[1]))
+      normalize(decodeHtmlEntities(m[1]))
     );
     prefixCache.set(key, { hints, ts: Date.now() });
     return hints;
@@ -157,14 +158,6 @@ export async function fetchStoreSuggestions(prefix: string, country: string, sto
   if (store === "android") return fetchPlayHints(kw, country.toLowerCase());
   const storefront = STOREFRONTS[country.toUpperCase()];
   return storefront ? fetchAppleHints(kw, storefront) : null;
-}
-
-function decodeXmlEntities(s: string) {
-  return s
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&amp;/g, "&");
 }
 
 // Fewer letters needed → more popular; log-scaled so 1→2 letters matters more

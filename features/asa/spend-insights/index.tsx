@@ -17,6 +17,7 @@ import { CardHeader } from "@/features/dashboard/CardHeader";
 import { findWastedSpend, findUntappedOpportunities, type WastedSpendRow, type UntappedOpportunityRow } from "./types";
 import type { SavedKeyword } from "@/app/api/keywords/list/route";
 import type { AsaConnectionStatus, AsaKeywordRow } from "@/libs/asa-connections/types";
+import { useLatestRequest } from "@/features/dashboard/useLatestRequest";
 
 function NoAppSelected() {
   const resolving = useActiveAppResolving();
@@ -174,14 +175,17 @@ export default function SpendInsightsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the latest call's response is applied (see useLatestRequest).
+  const nextConnRequest = useLatestRequest();
   const loadConnection = useCallback(() => {
+    const isLatest = nextConnRequest();
     if (!workspaceId) return;
     return fetch(`/api/asa/connect?workspaceId=${workspaceId}`)
       .then((r) => r.json())
-      .then((data: AsaConnectionStatus) => setConnection(data))
-      .catch(() => setConnection({ connected: false }))
-      .finally(() => setConnLoading(false));
-  }, [workspaceId]);
+      .then((data: AsaConnectionStatus) => { if (isLatest()) setConnection(data); })
+      .catch(() => { if (isLatest()) setConnection({ connected: false }); })
+      .finally(() => { if (isLatest()) setConnLoading(false); });
+  }, [workspaceId, nextConnRequest]);
 
   useEffect(() => { loadConnection(); }, [loadConnection]);
 
@@ -189,6 +193,7 @@ export default function SpendInsightsPage() {
   // new API surface for this page, just a client-side join over the two.
   useEffect(() => {
     if (!activeApp?.id || activeApp.store !== "ios" || !connection?.connected) return;
+    let cancelled = false;
     setLoading(true);
     setError(null);
     Promise.all([
@@ -196,12 +201,15 @@ export default function SpendInsightsPage() {
       fetch(`/api/asa/keywords?appId=${activeApp.id}`).then((r) => r.json()),
     ])
       .then(([kwData, asaData]: [{ keywords?: SavedKeyword[] }, { keywords?: AsaKeywordRow[]; error?: string }]) => {
+        if (cancelled) return;
         if (asaData.error) { setError(asaData.error); return; }
         setOrganic(kwData.keywords ?? []);
         setAsaKeywords(asaData.keywords ?? []);
       })
-      .catch(() => setError("Couldn't reach the server."))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!cancelled) setError("Couldn't reach the server."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    // A superseded run's spinner is cleared here; the next run sets its own.
+    return () => { cancelled = true; setLoading(false); };
   }, [activeApp?.id, activeApp?.store, connection?.connected]);
 
   const wastedSpend = useMemo(() => findWastedSpend(organic, asaKeywords), [organic, asaKeywords]);

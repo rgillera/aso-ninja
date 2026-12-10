@@ -73,11 +73,13 @@ export function DownloadsHistoryPanel({ term, appId, store, onClose, inline }: P
   // `loading` already starts true via useState above.
   useEffect(() => {
     const params = new URLSearchParams({ appId, keyword: term, weeks: "13" });
+    let cancelled = false;
     fetch(`/api/keywords/downloads-history?${params}`)
       .then((r) => r.json())
-      .then((d: HistoryResponse) => setData(d))
-      .catch(() => setData({ history: [] }))
-      .finally(() => setLoading(false));
+      .then((d: HistoryResponse) => { if (!cancelled) setData(d); })
+      .catch(() => { if (!cancelled) setData({ history: [] }); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [term, appId]);
 
   const rows = data?.history ?? [];

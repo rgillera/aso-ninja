@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/libs/supabase/fetch-all";
 import { fetchMetadataSnapshots, type MetadataSnapshotRow } from "@/libs/store/metadata-snapshots";
+import { NO_SPACE_SCRIPT } from "@/libs/listing-terms";
 
 // "What changed" for one tracked keyword, on the Performance tab of the
 // keyword side pane: finds the biggest rank move in the last 30 days and
@@ -87,7 +88,6 @@ export async function loadRankChangeApp(supabase: SupabaseClient, appId: string)
 // ── Text matching ───────────────────────────────────────────────────────
 // Intl.Segmenter, not an ASCII regex, so non-Latin keywords match too.
 const segmenter = new Intl.Segmenter("und", { granularity: "word" });
-const NO_SPACE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 function wordTokens(text: string): string[] {
   const out: string[] = [];

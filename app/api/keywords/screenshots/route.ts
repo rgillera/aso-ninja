@@ -16,8 +16,8 @@ export async function GET(request: NextRequest) {
     if (!res.ok) return NextResponse.json({});
     const data = await res.json();
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const result: Record<string, string[]> = {};
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const a of (data.results ?? []) as any[]) {
       if (!a.trackId) continue;
       const shots: string[] = a.screenshotUrls?.length

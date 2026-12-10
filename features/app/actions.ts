@@ -4,8 +4,7 @@ import { after } from "next/server";
 import { revalidatePath, refresh } from "next/cache";
 import { createClient, isImpersonating } from "@/libs/supabase/server";
 import { VIEW_ONLY_ERROR } from "@/libs/admin/impersonation";
-import { createAdminClient } from "@/libs/supabase/admin";
-import { syncAppDownloads } from "@/libs/store-connections/sync";
+import { syncNewConnectedCountry } from "@/libs/resolve-app";
 import { trackCurrentUserEvent } from "@/libs/analytics/events";
 import type { AppStore } from "@/libs/contracts";
 
@@ -110,26 +109,9 @@ export async function followAppAction(
 
   if (error || !data) return { error: error?.message ?? "Failed to follow app." };
 
-  // A freshly-added country for an app that's already connected under
-  // another country gets auto-marked 'connected' by the
-  // trg_auto_connect_new_country_app trigger (one credential covers every
-  // storefront — see supabase/migrations/20260722000005_app_store_credentials.sql)
-  // but still needs its own first sync, or it'd sit pending (clock icon) until
-  // the next cron tick. Rare path (only when the bundle's already connected
-  // elsewhere) so the extra round-trip here doesn't cost most follows anything.
-  const admin = createAdminClient();
-  const { data: connection } = await admin
-    .from("app_store_connections")
-    .select("status, last_synced_on")
-    .eq("app_id", data.id)
-    .maybeSingle();
-  if (connection?.status === "connected" && !connection.last_synced_on) {
-    await syncAppDownloads(data.id, admin).catch(() => {
-      // Best-effort — see app/api/apps/[id]/connect/route.ts's
-      // syncAllSiblingCountries for why a sync failure here (report not
-      // ready yet) must not fail the surrounding action.
-    });
-  }
+  // First sync for a country added to an already-connected bundle (see
+  // libs/resolve-app.ts).
+  await syncNewConnectedCountry(data.id);
 
   revalidatePath("/dashboard");
   refresh();

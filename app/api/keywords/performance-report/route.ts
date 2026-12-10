@@ -19,8 +19,8 @@ import { playLang } from "@/libs/store/play-language";
 export const maxDuration = 300;
 
 // A single Export Report click might be missing this month's data for
-// several terms at once (e.g. right after stale_keywords_for_refresh
-// started covering never-checked keywords — see that migration). Doesn't
+// several terms at once (e.g. early in a month, before the store workers'
+// weekly refresh has reached every Free/Basic keyword). Doesn't
 // block the response (see the `after()` call in GET below) — it runs once
 // the report has already been sent back, so exporting stays exactly as
 // fast as it is today; the payoff is the *next* export (or page load)

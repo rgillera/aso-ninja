@@ -119,25 +119,31 @@ export default function KeywordSimulator() {
       bundleId: activeApp?.bundle_id ?? "",
       country: activeApp?.country ?? "us",
     });
-    fetch(`/api/apps/store-data?${storeDataParams}`)
+    // Responses for an app the user already left are dropped. If any was
+    // still in flight, the next run for this app loads again.
+    let cancelled = false, pending = 0;
+    const track = <T,>(p: Promise<T>) => { pending++; return p.finally(() => { pending--; }); };
+    track(fetch(`/api/apps/store-data?${storeDataParams}`)
       .then((r) => r.json())
       .then((data: { subtitle: string; description: string }) => {
+        if (cancelled) return;
         setStoreSubtitle(data.subtitle ?? "");
         setHypotheticalSubtitle(data.subtitle ?? "");
         setStoreDescription(data.description ?? "");
         setHypotheticalDescription(data.description ?? "");
       })
       .catch(() => {})
-      .finally(() => setLoadingStoreData(false));
+      .finally(() => { if (!cancelled) setLoadingStoreData(false); }));
 
     if (activeApp?.store === "ios" && activeApp.id) {
-      getKeywordFieldAction(activeApp.id)
+      track(getKeywordFieldAction(activeApp.id)
         .then((value) => {
+          if (cancelled) return;
           setSavedKeywordField(value);
           setHypotheticalKeywordField(value);
         })
         .catch(() => {})
-        .finally(() => setLoadingKeywordField(false));
+        .finally(() => { if (!cancelled) setLoadingKeywordField(false); }));
     }
 
     const kwParams = activeApp?.id
@@ -148,20 +154,24 @@ export default function KeywordSimulator() {
           store: activeApp?.store ?? "ios",
           country: activeApp?.country ?? "us",
         });
-    fetch(`/api/keywords/list?${kwParams}`)
+    track(fetch(`/api/keywords/list?${kwParams}`)
       .then((r) => r.json())
       .then((data: { keywords: SavedKeyword[]; downloadsConnection?: DownloadsConnection }) => {
+        if (cancelled) return;
         setKeywords(data.keywords ?? []);
         setDownloadsConnection(data.downloadsConnection);
       })
-      .finally(() => setLoadingKeywords(false));
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoadingKeywords(false); }));
 
     // For the pane: the Inspector's "Add as competitor" and the Performance
     // tab's visibility chart.
-    fetch(`/api/competitors?${kwParams}`)
+    track(fetch(`/api/competitors?${kwParams}`)
       .then((r) => r.json())
-      .then((data: { competitors: CompetitorApp[] }) => setCompetitors(data.competitors ?? []))
-      .catch(() => setCompetitors([]));
+      .then((data: { competitors: CompetitorApp[] }) => { if (!cancelled) setCompetitors(data.competitors ?? []); })
+      .catch(() => { if (!cancelled) setCompetitors([]); }));
+
+    return () => { cancelled = true; if (pending > 0) loadedAppKey.current = undefined; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeApp?.id, activeApp?.bundle_id, isLocked]);
 

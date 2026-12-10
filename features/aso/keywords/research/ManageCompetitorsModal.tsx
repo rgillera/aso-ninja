@@ -7,6 +7,7 @@ import type { ActiveApp } from "@/features/dashboard/ActiveAppContext";
 import type { AppSearchResult } from "@/libs/contracts";
 import { useCompetitorLimit, usePlanSlug } from "@/features/dashboard/PlanContext";
 import { PLAN_BADGE } from "@/features/subscription/planTiers";
+import { useLatestRequest } from "@/features/dashboard/useLatestRequest";
 
 export type CompetitorApp = {
   storeId: string;
@@ -51,8 +52,11 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
   const addLocked = planSlug === "free";
   const atLimit = addLocked || (limit != null && draft.size >= limit);
 
+  // Typed queries can resolve out of order: only the latest is shown.
+  const nextSearch = useLatestRequest();
   const doSearch = useCallback(async (term: string) => {
-    if (!term.trim()) { setResults([]); return; }
+    const isLatest = nextSearch();
+    if (!term.trim()) { setResults([]); setSearching(false); return; }
     setSearching(true);
     try {
       const params = new URLSearchParams({
@@ -62,13 +66,13 @@ export function ManageCompetitorsModal({ activeApp, selected, onSave, onClose }:
       });
       const res = await fetch(`/api/apps/search?${params}`);
       const data = await res.json() as { results: AppSearchResult[] };
-      setResults((data.results ?? []).filter((r) => r.storeId !== activeApp.store_id));
+      if (isLatest()) setResults((data.results ?? []).filter((r) => r.storeId !== activeApp.store_id));
     } catch {
-      setResults([]);
+      if (isLatest()) setResults([]);
     } finally {
-      setSearching(false);
+      if (isLatest()) setSearching(false);
     }
-  }, [activeApp.country, activeApp.store, activeApp.store_id]);
+  }, [activeApp.country, activeApp.store, activeApp.store_id, nextSearch]);
 
   useEffect(() => {
     const t = setTimeout(() => doSearch(query), 400);

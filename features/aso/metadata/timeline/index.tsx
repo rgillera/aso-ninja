@@ -48,6 +48,7 @@ export default function Timeline({ app }: TimelineProps) {
   // it against prior snapshots happens server-side in the API route.
   useEffect(() => {
     if (isLocked || isUnfollowed) return;
+    let cancelled = false;
     const t = setTimeout(() => {
       setLoading(true);
       const params = new URLSearchParams({
@@ -63,13 +64,14 @@ export default function Timeline({ app }: TimelineProps) {
       fetch(`/api/metadata/timeline?${params}`)
         .then(r => r.json())
         .then((data: { events?: UpdateEvent[]; competitors?: CompetitorTimeline[] }) => {
+          if (cancelled) return;
           setEvents(data.events ?? []);
           setCompetitors(data.competitors ?? []);
         })
-        .catch(() => { setEvents([]); setCompetitors([]); })
-        .finally(() => setLoading(false));
+        .catch(() => { if (!cancelled) { setEvents([]); setCompetitors([]); } })
+        .finally(() => { if (!cancelled) setLoading(false); });
     }, 300);
-    return () => clearTimeout(t);
+    return () => { cancelled = true; clearTimeout(t); setLoading(false); };
   }, [app.id, app.workspace_id, app.store, app.country, app.store_id, app.bundle_id, rangeStart, rangeEnd, isLocked, isUnfollowed]);
 
   const rows = useMemo<TimelineRow[]>(() => {

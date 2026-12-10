@@ -5,6 +5,7 @@ import { MagnifyingGlassIcon, ArrowDownTrayIcon } from "@heroicons/react/24/outl
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
 import { CardHeader } from "@/features/dashboard/CardHeader";
 import type { EfficiencyRow, EfficiencyTag } from "./types";
+import { SortableTh } from "@/components/SortableTh";
 
 type Props = { rows: EfficiencyRow[] };
 
@@ -68,15 +69,6 @@ export function EfficiencyTable({ rows }: Props) {
     );
   }
 
-  const SortTh = ({ col, label, className = "" }: { col: SortKey; label: string; className?: string }) => (
-    <th
-      className={`px-3 py-2.5 text-left text-xs font-medium text-gray-500 cursor-pointer select-none hover:text-gray-300 light:hover:text-gray-700 transition-colors whitespace-nowrap ${className}`}
-      onClick={() => toggleSort(col)}
-    >
-      {label}{sortKey === col ? (sortAsc ? " ↑" : " ↓") : ""}
-    </th>
-  );
-
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
       <CardHeader title="Keywords" count={rows.length} />
@@ -106,11 +98,11 @@ export function EfficiencyTable({ rows }: Props) {
         <table className="w-full min-w-[760px] border-collapse">
           <thead>
             <tr className="border-b border-white/[0.07] light:border-black/[0.08]">
-              <SortTh col="text" label="Keyword" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="text" label="Keyword" />
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Campaign / Ad Group</th>
-              <SortTh col="spend" label="Spend (30d)" />
-              <SortTh col="installs" label="Installs" />
-              <SortTh col="cpi" label="CPI" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="spend" label="Spend (30d)" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="installs" label="Installs" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="cpi" label="CPI" />
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Efficiency</th>
             </tr>
           </thead>

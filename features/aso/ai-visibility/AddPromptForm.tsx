@@ -62,6 +62,7 @@ export function AddPromptForm({ activeApp, workspaceId, appId, prompts, onAdded 
   // Research's AI-suggested keywords panel.
   useEffect(() => {
     if (!activeApp.name) return;
+    let cancelled = false;
     setSuggestLoading(true);
     // Clears out whichever app's placeholder/suggestions were showing
     // before this fetch resolves — otherwise switching apps briefly shows
@@ -80,11 +81,13 @@ export function AddPromptForm({ activeApp, workspaceId, appId, prompts, onAdded 
     fetch(`/api/ai-visibility/suggest-prompts?${params}`)
       .then((r) => r.json())
       .then((data: SuggestPromptsResult & { error?: string }) => {
+        if (cancelled) return;
         if (data.placeholder) setPlaceholder(data.placeholder);
         setSuggestions(data.suggestions ?? []);
       })
       .catch(() => {})
-      .finally(() => setSuggestLoading(false));
+      .finally(() => { if (!cancelled) setSuggestLoading(false); });
+    return () => { cancelled = true; setSuggestLoading(false); };
   }, [activeApp.bundle_id, activeApp.store_id, activeApp.store, activeApp.country, activeApp.name, workspaceId]);
 
   // Shared by the form submit and a suggestion pill tap — saves the prompt,

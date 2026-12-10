@@ -52,19 +52,23 @@ export function VolumeHistoryPanel({ term, store, country, onClose, inline }: Pr
     : `${unlockedMonths === 1 ? "This month" : `Last ${unlockedMonths} months`} · past ${lockedCount} month${lockedCount === 1 ? "" : "s"} locked`;
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({ term, store, country, workspaceId });
     fetch(`/api/keywords/volume-history?${params}`)
       .then((r) => r.json())
       .then((d) => {
+        if (cancelled) return;
         setRows(d.rows ?? []);
         setUnlockedMonths(typeof d.unlockedMonths === "number" ? d.unlockedMonths : REPORT_MONTHS);
       })
       .catch(() => {
+        if (cancelled) return;
         setRows([]);
         setUnlockedMonths(REPORT_MONTHS);
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [term, store, country, workspaceId]);
 
   // Real scores for locked months stay in `rows` (the tooltip still needs

@@ -145,13 +145,16 @@ export default function KeywordPerformancePage() {
           store: activeApp?.store ?? "ios",
           country: activeApp?.country ?? "us",
         });
+    let cancelled = false;
     fetch(`/api/competitors?${params}`)
       .then((r) => r.json())
       .then((data: { appId: string | null; competitors: CompetitorApp[] }) => {
+        if (cancelled) return;
         competitorsAppId.current = data.appId ?? undefined;
         setCompetitors(data.competitors ?? []);
       })
-      .catch(() => setCompetitors([]));
+      .catch(() => { if (!cancelled) setCompetitors([]); });
+    return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeApp?.id, activeApp?.bundle_id, isLocked]);
 
@@ -211,67 +214,6 @@ export default function KeywordPerformancePage() {
   // ActiveAppContext, so gating on it would skip loading entirely and make a
   // refresh look like the add never saved, even though it did.
   const loadedAppId = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const key = activeApp?.id ?? activeApp?.bundle_id;
-    if (!key || isLocked || loadedAppId.current === key) return;
-    loadedAppId.current = key;
-    setKeywords([]);
-    setDownloadsConnection(undefined);
-    const params = activeApp?.id
-      ? new URLSearchParams({ appId: activeApp.id })
-      : new URLSearchParams({
-          workspaceId: workspaceId ?? "",
-          bundleId: activeApp?.bundle_id ?? "",
-          store: activeApp?.store ?? "ios",
-          country: activeApp?.country ?? "us",
-        });
-    fetch(`/api/keywords/list?${params}`)
-      .then((r) => r.json())
-      .then(({ keywords: savedRaw, downloadsConnection: dc }: { keywords: SavedKeyword[]; downloadsConnection?: DownloadsConnection }) => {
-        setDownloadsConnection(dc);
-        if (!savedRaw?.length) return;
-        // Distinct keyword rows can carry the same displayed term (e.g. a
-        // stray duplicate created before normalization was tightened) —
-        // collapse those here so callers relying on term as a unique key
-        // (e.g. table row keys) don't choke on duplicates.
-        const seen = new Set<string>();
-        const saved = savedRaw.filter((s) => {
-          const key = s.term.toLowerCase();
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-        const withMetrics = saved.filter((s) => s.hasCachedMetrics);
-        const needsMetrics = saved.filter((s) => !s.hasCachedMetrics).map((s) => s.term);
-
-        // Set cached keywords immediately — these are complete, no loading state.
-        // Keywords without cached metrics go through handleAddKeywords instead of
-        // being included here: it's the one that creates their loading placeholder
-        // rows, so setting them here too would double them up (handleAddKeywords
-        // reads keywords state from its own closure, not this callback's, so it
-        // can't tell they were already added a moment ago).
-        const starred = getStarred(activeApp?.id ?? activeApp?.store_id ?? "");
-        setKeywords(
-          withMetrics.map((s) => ({
-            term: s.term,
-            volume: s.volume,
-            rank: s.rank,
-            starred: starred.has(s.term.toLowerCase()),
-            loading: false,
-            estimatedDownloads: s.estimatedDownloads,
-            diff: s.diff,
-            chance: s.chance,
-            opportunity: s.opportunity,
-            relevancy: s.relevancy,
-            results: s.results,
-            frozen: s.frozen,
-          }))
-        );
-        if (needsMetrics.length) handleAddKeywords(needsMetrics, { silent: true });
-      })
-      .catch(() => {});
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeApp?.id, activeApp?.bundle_id, isLocked]);
 
   // silent: true for the mount-time backfill of metrics on already-tracked
   // keywords (index.tsx:204) — that's not a user-initiated add, so it
@@ -433,6 +375,79 @@ export default function KeywordPerformancePage() {
       release();
     }
   }
+
+  // Loads this app's tracked keywords once per app (loadedAppId, above), then
+  // backfills metrics for any that have none. Declared after handleAddKeywords,
+  // which it calls.
+  useEffect(() => {
+    const key = activeApp?.id ?? activeApp?.bundle_id;
+    if (!key || isLocked || loadedAppId.current === key) return;
+    loadedAppId.current = key;
+    setKeywords([]);
+    setDownloadsConnection(undefined);
+    const params = activeApp?.id
+      ? new URLSearchParams({ appId: activeApp.id })
+      : new URLSearchParams({
+          workspaceId: workspaceId ?? "",
+          bundleId: activeApp?.bundle_id ?? "",
+          store: activeApp?.store ?? "ios",
+          country: activeApp?.country ?? "us",
+        });
+    // A late response for the previous app must not land here: it would
+    // show that app's keywords and backfill metrics for them under this one.
+    let cancelled = false, settled = false;
+    fetch(`/api/keywords/list?${params}`)
+      .then((r) => r.json())
+      .then(({ keywords: savedRaw, downloadsConnection: dc }: { keywords: SavedKeyword[]; downloadsConnection?: DownloadsConnection }) => {
+        if (cancelled) return;
+        setDownloadsConnection(dc);
+        if (!savedRaw?.length) return;
+        // Distinct keyword rows can carry the same displayed term (e.g. a
+        // stray duplicate created before normalization was tightened) —
+        // collapse those here so callers relying on term as a unique key
+        // (e.g. table row keys) don't choke on duplicates.
+        const seen = new Set<string>();
+        const saved = savedRaw.filter((s) => {
+          const key = s.term.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        const withMetrics = saved.filter((s) => s.hasCachedMetrics);
+        const needsMetrics = saved.filter((s) => !s.hasCachedMetrics).map((s) => s.term);
+
+        // Set cached keywords immediately — these are complete, no loading state.
+        // Keywords without cached metrics go through handleAddKeywords instead of
+        // being included here: it's the one that creates their loading placeholder
+        // rows, so setting them here too would double them up (handleAddKeywords
+        // reads keywords state from its own closure, not this callback's, so it
+        // can't tell they were already added a moment ago).
+        const starred = getStarred(activeApp?.id ?? activeApp?.store_id ?? "");
+        setKeywords(
+          withMetrics.map((s) => ({
+            term: s.term,
+            volume: s.volume,
+            rank: s.rank,
+            starred: starred.has(s.term.toLowerCase()),
+            loading: false,
+            estimatedDownloads: s.estimatedDownloads,
+            diff: s.diff,
+            chance: s.chance,
+            opportunity: s.opportunity,
+            relevancy: s.relevancy,
+            results: s.results,
+            frozen: s.frozen,
+          }))
+        );
+        if (needsMetrics.length) handleAddKeywords(needsMetrics, { silent: true });
+      })
+      .catch(() => {})
+      .finally(() => { settled = true; });
+    // Dropped before it landed (app switched, or the dev double-run): let the
+    // next run for this app load again instead of skipping it as loaded.
+    return () => { cancelled = true; if (!settled) loadedAppId.current = undefined; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeApp?.id, activeApp?.bundle_id, isLocked]);
 
   // trackedApp identifies which app's rank to record a "checked, not found"
   // marker for when it's absent from a search's results — omitted when the
@@ -637,11 +652,10 @@ export default function KeywordPerformancePage() {
 
   // How many tracked keywords already have this month's reading, shown by
   // the Export button so users see the current-month tab is still filling
-  // before they download it, not after. Every keyword's monthly volume goes
-  // stale together on the 1st (stale_keywords_for_refresh) and the refresh
-  // cron drains them in batches, so this is normal for the first day or so
-  // of each month. Re-checked every few minutes while incomplete (the
-  // cron runs every 30, so anything faster is wasted) and after each export,
+  // before they download it, not after. A keyword gets this month's reading
+  // at its next store-worker refresh (daily on Pro and above, weekly on
+  // Free/Basic), so this is normal for the first days of each month.
+  // Re-checked every few minutes while incomplete and after each export,
   // since the export's own catch-up pass fills some in. Only with a
   // store_id, same as performance-report's catchingUp list. Stored with the
   // app + term set it was fetched for, so switching apps never shows the

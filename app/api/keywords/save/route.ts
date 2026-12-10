@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@/libs/supabase/server";
 import { normalizeTerm } from "@/libs/keyword-term";
-import { createAdminClient } from "@/libs/supabase/admin";
-import { syncAppDownloads } from "@/libs/store-connections/sync";
+import { resolveAppId } from "@/libs/resolve-app";
 import { trackCurrentUserEvent } from "@/libs/analytics/events";
 
 type MetricsMap = Record<string, {
@@ -34,59 +33,11 @@ export async function POST(request: NextRequest) {
 
   const supabase = await createClient();
 
-  // 1. Resolve appId — prefer client-provided ID, then upsert, then lookup
-  let appId: string | undefined = clientAppId;
-
-  if (!appId && bundleId && storeId && appName && store) {
-    const normalCountry = (country ?? "us").toUpperCase();
-
-    // `ignoreDuplicates` + a fallback SELECT used to resolve this, but that's
-    // a TOCTOU race: concurrent saves for a brand-new app (e.g. clicking
-    // several keyword suggestion pills quickly) could all miss the insert
-    // AND the fallback SELECT if it ran before the winner's insert committed,
-    // leaving appId unresolved and silently dropping the app_keywords link.
-    // DO UPDATE (vs DO NOTHING) makes Postgres return the row atomically
-    // either way, so every concurrent caller resolves the same id.
-    const { data: app, error: appErr } = await supabase
-      .from("apps")
-      .upsert(
-        { workspace_id: workspaceId, name: appName, store, bundle_id: bundleId, store_id: storeId, icon_url: iconUrl ?? null, country: normalCountry, updated_at: new Date().toISOString() },
-        { onConflict: "workspace_id,store,bundle_id,country" }
-      )
-      .select("id")
-      .single();
-
-    // A rejected upsert here (e.g. the workspace's plan app limit trigger)
-    // must stop the request — otherwise the keyword upsert below would still
-    // run and burn the workspace's keyword quota on terms for an app that
-    // was never actually tracked.
-    if (appErr) return NextResponse.json({ error: appErr.message }, { status: 403 });
-    if (app) {
-      appId = app.id;
-
-      // Same rare-path fixup as followAppAction (features/app/actions.ts): a
-      // country touched for the first time here (rather than via the ＋Follow
-      // button) can get auto-marked 'connected' by
-      // trg_auto_connect_new_country_app if this bundle's already connected
-      // under another country — one credential covers every storefront. Left
-      // alone, that row would sit pending (clock icon) until the next daily
-      // cron tick since nothing else kicks off its first sync. Only fires
-      // when a fresh apps row was just resolved above, not on every save.
-      const admin = createAdminClient();
-      const { data: connection } = await admin
-        .from("app_store_connections")
-        .select("status, last_synced_on")
-        .eq("app_id", appId!)
-        .maybeSingle();
-      if (connection?.status === "connected" && !connection.last_synced_on) {
-        await syncAppDownloads(appId!, admin).catch(() => {
-          // Best-effort — see app/api/apps/[id]/connect/route.ts's
-          // syncAllSiblingCountries for why a sync failure here (report not
-          // ready yet) must not fail the surrounding request.
-        });
-      }
-    }
-  }
+  // 1. Resolve appId (see libs/resolve-app.ts). A rejected upsert (the plan's
+  // app limit) stops the request before any keyword quota is spent.
+  const resolved = await resolveAppId(supabase, workspaceId, { appId: clientAppId, bundleId, storeId, appName, iconUrl, store, country });
+  if (resolved.error) return NextResponse.json({ error: resolved.error }, { status: 403 });
+  const appId = resolved.appId;
 
   // 2. Upsert keyword terms
   const normalised = [...new Set(terms.map(normalizeTerm).filter(Boolean))];

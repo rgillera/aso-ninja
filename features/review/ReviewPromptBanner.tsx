@@ -47,7 +47,7 @@ export function ReviewPromptBanner() {
 
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-white light:text-gray-900">Has AppASO made your app journey a little easier?</p>
-        <p className="text-xs text-gray-400 light:text-gray-600">We pour our hearts into helping app makers like you grow. If we've helped, a few kind words on Trustpilot would truly make our day.</p>
+        <p className="text-xs text-gray-400 light:text-gray-600">We pour our hearts into helping app makers like you grow. If we&apos;ve helped, a few kind words on Trustpilot would truly make our day.</p>
       </div>
 
       <a

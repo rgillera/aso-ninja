@@ -39,7 +39,7 @@ type Props = {
 // ancestor guaranteed to sit above document.body regardless, so it's the
 // only place this can live and still reach portaled content.
 //
-// app/dashboard/layout.tsx also inlines a synchronous <script> setting this
+// app/layout.tsx also inlines a synchronous <script> setting this
 // same attribute from the cookie before hydration, so a light-mode session
 // (the product default, absent a "dark" cookie) doesn't see a flash of the
 // CSS's built-in dark styling on first paint — this effect is what keeps it

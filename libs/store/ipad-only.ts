@@ -3,8 +3,7 @@ import { itunesFetch } from "@/libs/store/appstore";
 import { isIpadOnlyListing } from "@/libs/store/ipad-devices";
 import { searchIosLive } from "@/libs/keyword-relevancy";
 import { persistIpadRank } from "@/libs/store/ipad-rank";
-import { computeChance } from "@/libs/keyword-rank-match";
-import { recomputeOpportunity } from "@/libs/keyword-volume";
+import { scoreTrackedRow } from "@/libs/keyword-metrics-row";
 
 // Moved to a Next-free module so the store worker can bundle it.
 export { persistIpadRank };
@@ -80,10 +79,10 @@ export async function refreshMissingIpadRanks(
     if (!ipadApps) continue;
     const rank = await persistIpadRank(supabase, { term, country, storeId: app.store_id, appName: app.name, appIcon: app.icon_url }, ipadApps);
     if (rank === null) continue;
-    const chance = computeChance(row.diff ?? 0, rank);
+    const { chance, opportunity } = scoreTrackedRow(row, { rank, volume: row.volume ?? 0, diff: row.diff ?? 0 });
     await supabase
       .from("keyword_metrics")
-      .update({ rank, chance, opportunity: recomputeOpportunity(row, row.volume ?? 0, chance) })
+      .update({ rank, chance, opportunity })
       .eq("app_id", app.id).eq("keyword_id", row.keyword_id);
   }
 }

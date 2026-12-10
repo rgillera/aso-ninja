@@ -3,6 +3,7 @@ import type { AppSearchResult, StoreData, CategoryBenchmark, ChartApp } from "@/
 import { average, median } from "./benchmark-utils";
 import { ANDROID_CATEGORY_MAP } from "@/libs/categories";
 import { parsePlayDate, playLang } from "@/libs/store/play-language";
+import { decodeHtmlEntities } from "@/libs/html-entities";
 
 // Benchmark data (peer descriptions, screenshots, ratings...) doesn't meaningfully
 // shift minute to minute, so results are cached for a few hours. This is the main
@@ -11,12 +12,6 @@ const CACHE_REVALIDATE_SECONDS = 6 * 60 * 60;
 
 export function ensureHttps(url: string): string {
   return url.startsWith("//") ? "https:" + url : url;
-}
-
-// Play Store's "summary" (short description) field comes back with raw HTML
-// entities (e.g. "&amp;") — description doesn't have this issue, summary does.
-function decodeHtmlEntities(s: string): string {
-  return s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
 }
 
 export async function searchPlayStore(

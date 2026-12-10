@@ -2,18 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/libs/supabase/server";
 import { playLang } from "@/libs/store/play-language";
 import { appleFetch } from "@/libs/store/apple-search";
-
-// Play's short description comes HTML-escaped ("fitness &amp; workouts").
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
-}
+import { decodeHtmlEntities } from "@/libs/html-entities";
 
 export type AppSearchResult = {
   position: number;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { unstable_cache } from "next/cache";
 import { createClient } from "@/libs/supabase/server";
+import { resolveAppId } from "@/libs/resolve-app";
 import { trackCurrentUserEvent } from "@/libs/analytics/events";
 import { fetchStoreData } from "@/libs/store/load-benchmark";
 import { daysSince } from "@/libs/store/benchmark-utils";
@@ -121,9 +122,8 @@ export async function GET(request: NextRequest) {
 
 // POST /api/competitors
 // Body: { workspaceId, appId?, bundleId?, storeId?, appName?, iconUrl?, store?, country?, competitor }
-// Mirrors /api/keywords/save's app-resolution: prefer the client-provided
-// appId, otherwise upsert the primary app into existence from bundle info so
-// a competitor can be added before the app has been explicitly followed.
+// The app is resolved like a keyword save (libs/resolve-app.ts), so a
+// competitor can be added before the app has been explicitly followed.
 export async function POST(request: NextRequest) {
   const body = await request.json();
   const {
@@ -157,22 +157,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let appId = clientAppId;
-
-  if (!appId && bundleId && storeId && appName && store) {
-    const normalCountry = (country ?? "us").toUpperCase();
-    const { data: app, error: appErr } = await supabase
-      .from("apps")
-      .upsert(
-        { workspace_id: workspaceId, name: appName, store, bundle_id: bundleId, store_id: storeId, icon_url: iconUrl ?? null, country: normalCountry, updated_at: new Date().toISOString() },
-        { onConflict: "workspace_id,store,bundle_id,country" }
-      )
-      .select("id")
-      .single();
-
-    if (appErr) return NextResponse.json({ error: appErr.message }, { status: 403 });
-    if (app) appId = app.id;
-  }
+  const resolved = await resolveAppId(supabase, workspaceId, { appId: clientAppId, bundleId, storeId, appName, iconUrl, store, country });
+  if (resolved.error) return NextResponse.json({ error: resolved.error }, { status: 403 });
+  const appId = resolved.appId;
 
   if (!appId) return NextResponse.json({ error: "Couldn't resolve the app to add this competitor to." }, { status: 400 });
 

@@ -16,6 +16,7 @@ import { PromptRow } from "./PromptRow";
 import { VisibilityTrendChart } from "./VisibilityTrendChart";
 import type { TrackedPrompt, AiVisibilityHistoryPoint, AiVisibilityListResult } from "./types";
 import { CardHeader } from "@/features/dashboard/CardHeader";
+import { useLatestRequest } from "@/features/dashboard/useLatestRequest";
 
 function NoAppSelected() {
   const resolving = useActiveAppResolving();
@@ -72,21 +73,26 @@ export default function AiVisibilityPage() {
   const currentPage = Math.min(page, pageCount - 1);
   const pagePrompts = prompts.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
 
+  // Only the latest call's response is applied (see useLatestRequest).
+  const nextListRequest = useLatestRequest();
   function loadList(id: string | undefined) {
+    const isLatest = nextListRequest();
     if (!id) {
       setPrompts([]);
       setHistory([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     fetch(`/api/ai-visibility/list?appId=${id}`)
       .then((r) => r.json())
       .then((data: AiVisibilityListResult) => {
+        if (!isLatest()) return;
         setPrompts(data.prompts ?? []);
         setHistory(data.history ?? []);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => { if (isLatest()) setLoading(false); });
   }
 
   // Re-fetches whenever the active app changes (switching apps via search,

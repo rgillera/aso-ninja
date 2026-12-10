@@ -9,6 +9,7 @@ import { KeywordListSelector, ListDialog, defaultListName } from "@/features/aso
 import type { KeywordListsState } from "@/features/aso/keywords/lists/useKeywordLists";
 import type { KeywordList } from "@/features/aso/keywords/lists/types";
 import { BID_TIER_ORDER, type BidSuggestion, type BidTier } from "./types";
+import { SortableTh } from "@/components/SortableTh";
 
 type Props = {
   rows: BidSuggestion[];
@@ -137,15 +138,6 @@ export function BidSuggestionsTable({ rows, keywordLists }: Props) {
     );
   }
 
-  const SortTh = ({ col, label, className = "" }: { col: SortKey; label: string; className?: string }) => (
-    <th
-      className={`px-3 py-2.5 text-left text-xs font-medium text-gray-500 cursor-pointer select-none hover:text-gray-300 light:hover:text-gray-700 transition-colors whitespace-nowrap ${className}`}
-      onClick={() => toggleSort(col)}
-    >
-      {label}{sortKey === col ? (sortAsc ? " ↑" : " ↓") : ""}
-    </th>
-  );
-
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm overflow-hidden">
       <CardHeader title="Bid suggestions">
@@ -186,11 +178,11 @@ export function BidSuggestionsTable({ rows, keywordLists }: Props) {
                   className="rounded border-gray-600 bg-transparent accent-indigo-500 cursor-pointer"
                 />
               </th>
-              <SortTh col="term" label="Keyword" />
-              <SortTh col="volume" label="Volume" />
-              <SortTh col="rank" label="Organic Rank" />
-              <SortTh col="opportunity" label="Opportunity" />
-              <SortTh col="tier" label="Suggested Bid" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="term" label="Keyword" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="volume" label="Volume" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="rank" label="Organic Rank" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="opportunity" label="Opportunity" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="tier" label="Suggested Bid" />
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Why</th>
             </tr>
           </thead>

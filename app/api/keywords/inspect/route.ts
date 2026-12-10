@@ -5,8 +5,7 @@ import { inspectorAllowedFor } from "@/features/aso/keywords/inspector/serverAcc
 import { fetchIosCoreMetrics, fetchAndroidCoreMetrics } from "@/libs/keyword-core-metrics";
 import type { RawIosApp } from "@/libs/store/ios-search";
 import { estimateDailySearches } from "@/libs/keyword-impressions";
-import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
-import { recomputeOpportunity } from "@/libs/keyword-volume";
+import { rankInResults, scoreTrackedRow, dropFrozenLinks } from "@/libs/keyword-metrics-row";
 import { isRestrictedSearch } from "@/libs/keyword-restricted";
 import type { AppSearchResult } from "@/app/api/keywords/search/route";
 import { readKeywordSignals, withoutApp, type KeywordSignals } from "@/libs/keyword-signals";
@@ -44,11 +43,10 @@ export type TrackedRowRefresh = { volume: number; diff: number; chance: number; 
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
-// A fresh inspection is newer than the tracked row's stored metrics, and its
-// persisted snapshot even makes the refresh cron skip the term (see
-// stale_keywords_for_refresh), so the row would keep its old numbers. Rewrite
-// it here with the same math as the cron's refreshKeywordMetrics. An
-// iPad-only app is never in these iPhone results, so it keeps its stored
+// A fresh inspection is newer than the tracked row's stored metrics, so the
+// row would show old numbers until the next daily refresh. Rewrite it here
+// with the same row math as the store worker (libs/keyword-metrics-row.ts).
+// An iPad-only app is never in these iPhone results, so it keeps its stored
 // rank; a frozen link (over the plan's keyword limit) is left alone.
 async function refreshTrackedRow(
   supabase: SupabaseClient, appId: string, term: string, store: string, country: string,
@@ -66,15 +64,12 @@ async function refreshTrackedRow(
   if (!r || r.apps.store !== store || (r.apps.country ?? "us").toLowerCase() !== country) return undefined;
   const relevancy = r.relevancy_scored && typeof r.relevancy === "number" ? r.relevancy as number : undefined;
 
-  const { data: link } = await supabase
-    .from("app_keywords").select("status").eq("app_id", appId).eq("keyword_id", r.keyword_id).maybeSingle();
-  if (link?.status === "frozen") return { relevancy, storeId: String(r.apps.store_id) };
+  const [unfrozen] = await dropFrozenLinks(supabase, [{ app_id: appId, keyword_id: r.keyword_id as string }]);
+  if (!unfrozen) return { relevancy, storeId: String(r.apps.store_id) };
 
-  const rankIdx = findRankIdx(names, r.apps.name, ids, r.apps.store_id);
-  const rank = store === "ios" && r.apps.ipad_only === true ? r.rank : rankIdx >= 0 ? rankIdx + 1 : null;
+  const rank = store === "ios" && r.apps.ipad_only === true ? r.rank : rankInResults(names, ids, r.apps);
   const results = names.length;
-  const chance = computeChance(diff, rank, isRestrictedSearch(results, volume));
-  const opportunity = recomputeOpportunity(r, volume, chance);
+  const { chance, opportunity } = scoreTrackedRow(r, { rank, volume, diff, restricted: isRestrictedSearch(results, volume) });
 
   const { error } = await supabase
     .from("keyword_metrics")

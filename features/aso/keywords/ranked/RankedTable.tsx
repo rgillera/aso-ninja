@@ -20,6 +20,7 @@ import {
   DEFAULT_FILTERS, isFiltersDefault, wordCount, rankDelta, formatDate,
   type RankedKeyword, type Filters,
 } from "./types";
+import { SortableTh } from "@/components/SortableTh";
 
 type Props = {
   keywords: RankedKeyword[];
@@ -253,15 +254,6 @@ export function RankedTable({
   const volumeActive = filters.volumeMin !== DEFAULT_FILTERS.volumeMin || filters.volumeMax !== DEFAULT_FILTERS.volumeMax;
   const rankActive = filters.rankMin !== DEFAULT_FILTERS.rankMin || filters.rankMax !== DEFAULT_FILTERS.rankMax;
 
-  const SortTh = ({ col, label, className = "" }: { col: typeof sortKey; label: string; className?: string }) => (
-    <th
-      className={`px-3 py-2.5 text-left text-xs font-medium text-gray-500 cursor-pointer select-none hover:text-gray-300 light:hover:text-gray-700 transition-colors whitespace-nowrap ${className}`}
-      onClick={() => toggleSort(col)}
-    >
-      {label}{sortKey === col ? (sortAsc ? " ↑" : " ↓") : ""}
-    </th>
-  );
-
   return (
     <div className="mx-6 mb-6 rounded-xl bg-[#141417] light:bg-white overflow-hidden ring-1 ring-white/[0.06] light:ring-gray-950/[0.07] light:shadow-sm">
       <CardHeader title="Ranked Keywords">
@@ -341,9 +333,9 @@ export function RankedTable({
                   className="rounded border-gray-600 bg-transparent accent-indigo-500 cursor-pointer"
                 />
               </th>
-              <SortTh col="volume" label="Volume" className="w-52" />
-              <SortTh col="rank" label="Rank" />
-              <SortTh col="keyword" label="Keyword" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="volume" label="Volume" className="w-52" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="rank" label="Rank" />
+              <SortableTh sortKey={sortKey} sortAsc={sortAsc} onSort={toggleSort} col="keyword" label="Keyword" />
               <th className="px-3 py-2.5 text-left text-xs font-medium text-gray-500">Date</th>
             </tr>
           </thead>

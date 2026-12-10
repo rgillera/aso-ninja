@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache";
-import { searchViaWorkers, appleFetch } from "@/libs/store/apple-search";
+import { searchViaWorkers, fetchAppStorePage, fetchAppStoreHtml } from "@/libs/store/apple-search";
 import { isProxyableUrl } from "@/libs/store/store-proxy-auth";
 import { isIpadOnlyListing } from "@/libs/store/ipad-devices";
 import type { AppSearchResult, StoreData, CategoryBenchmark, ChartApp } from "@/libs/contracts";
@@ -10,8 +10,6 @@ import { CATEGORY_MAP } from "@/libs/categories";
 // shift minute to minute, so results are cached for a few hours. This is the main
 // lever against tripping Apple/Google's rate limits under concurrent traffic.
 const CACHE_REVALIDATE_SECONDS = 6 * 60 * 60;
-
-const SCRAPE_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -141,23 +139,23 @@ export function extractIosSubtitle(html: string, trackName: string, storeId?: st
 // Scrapes the public app page for the screenshot set and preview-video presence —
 // neither is exposed by the iTunes lookup/search API.
 async function scrapeIosAppPage(storeId: string, country: string): Promise<{ screenshotUrls: string[]; hasPreviewVideo: boolean; html: string }> {
-  try {
-    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": SCRAPE_UA } });
-    const html = await res.text();
-    const re = /(https:\/\/is\d+-?ssl\.mzstatic\.com\/image\/thumb\/[^"'\s]+\/)(\d{2,4}x\d{3,4}bb(?:-\d+)?\.(?:webp|jpg|png))/g;
-    const EXCLUDE = /Placeholder|AppIcon|Features|\{w\}x\{h\}/i;
-    const seen = new Set<string>(); const screenshotUrls: string[] = []; let m;
-    while ((m = re.exec(html)) !== null) {
-      const base = m[1]; if (EXCLUDE.test(base)) continue;
-      const [w, h] = m[2].split("x").map(Number); if (h <= w) continue;
-      if (!seen.has(base)) { seen.add(base); screenshotUrls.push(`${base}400x650bb.webp`); }
-      if (screenshotUrls.length >= 6) break;
-    }
-    const hasPreviewVideo = /"videoUrl":"https?:\/\/[^"]+"/.test(html);
-    return { screenshotUrls, hasPreviewVideo, html };
-  } catch {
-    return { screenshotUrls: [], hasPreviewVideo: false, html: "" };
+  const html = await fetchAppStoreHtml(storeId, country) ?? "";
+  return { screenshotUrls: extractIosScreenshots(html), hasPreviewVideo: /"videoUrl":"https?:\/\/[^"]+"/.test(html), html };
+}
+
+// Up to 6 portrait screenshots from a store page, each base URL once, as
+// 400x650 webp. Icons, placeholders and feature banners are skipped.
+export function extractIosScreenshots(html: string): string[] {
+  const re = /(https:\/\/is\d+-?ssl\.mzstatic\.com\/image\/thumb\/[^"'\s]+\/)(\d{2,4}x\d{3,4}bb(?:-\d+)?\.(?:webp|jpg|png))/g;
+  const EXCLUDE = /Placeholder|AppIcon|Features|\{w\}x\{h\}/i;
+  const seen = new Set<string>(); const screenshotUrls: string[] = []; let m;
+  while ((m = re.exec(html)) !== null) {
+    const base = m[1]; if (EXCLUDE.test(base)) continue;
+    const [w, h] = m[2].split("x").map(Number); if (h <= w) continue;
+    if (!seen.has(base)) { seen.add(base); screenshotUrls.push(`${base}400x650bb.webp`); }
+    if (screenshotUrls.length >= 6) break;
   }
+  return screenshotUrls;
 }
 
 // The lookup API has no IAP flag; the store page lists "In-App Purchases" in
@@ -438,7 +436,7 @@ export async function fetchTopChartIds(country: string, chart: ChartType, genreI
 // be one request per app); only looked up on demand when a row is clicked.
 async function fetchIosPrivacyPolicyUrlImpl(storeId: string, country: string): Promise<string | null> {
   try {
-    const res = await appleFetch(`https://apps.apple.com/${country.toLowerCase()}/app/id${storeId}`, { headers: { "User-Agent": SCRAPE_UA } });
+    const res = await fetchAppStorePage(storeId, country);
     const html = await res.text();
     const tagMatch = html.match(/<a[^>]*aria-label="Developer(?:’|'|&#8217;)s Privacy Policy"[^>]*>/);
     if (!tagMatch) return null;

@@ -52,12 +52,15 @@ export default function BidSuggestionsPage() {
 
     if (!listUrl) return;
 
+    let cancelled = false;
     setLoading(true);
     fetch(listUrl)
       .then((r) => r.json())
-      .then(({ keywords: saved }: { keywords: SavedKeyword[] }) => setKeywords(saved ?? []))
+      .then(({ keywords: saved }: { keywords: SavedKeyword[] }) => { if (!cancelled) setKeywords(saved ?? []); })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    // A superseded run's spinner is cleared here; the next run sets its own.
+    return () => { cancelled = true; setLoading(false); };
   }, [activeApp?.id, activeApp?.bundle_id, activeApp?.store, activeApp?.country, workspaceId, locked]);
 
   const suggestions: BidSuggestion[] = useMemo(

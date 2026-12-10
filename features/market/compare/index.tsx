@@ -19,6 +19,10 @@ export default function CompareAppsPage() {
   const planSlug = usePlanSlug();
   const [country, setCountry] = useState(DEFAULT_COUNTRY);
   const [apps, setApps] = useState<CompareApp[]>([]);
+  // The storefront currently shown, so a response for one the user already
+  // switched away from is dropped.
+  const countryRef = useRef(country);
+  useEffect(() => { countryRef.current = country; }, [country]);
 
   // fetchStoreData never reads component state directly (identity comes
   // from its argument, updates go through the setApps functional form), so
@@ -30,11 +34,13 @@ export default function CompareAppsPage() {
     fetch(`/api/market/compare?${params}`)
       .then((r) => r.json())
       .then((data: MarketCompareResult) => {
+        if (forCountry !== countryRef.current) return;
         setApps((prev) => prev.map((a) =>
           compareKey(a.store, a.storeId) === key ? { ...a, storeData: data.storeData, estimate: data.estimate ?? null, loading: false, failed: !data.storeData } : a
         ));
       })
       .catch(() => {
+        if (forCountry !== countryRef.current) return;
         setApps((prev) => prev.map((a) => (compareKey(a.store, a.storeId) === key ? { ...a, loading: false, failed: true } : a)));
       });
   }, []);

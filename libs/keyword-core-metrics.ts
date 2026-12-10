@@ -1,6 +1,7 @@
 import type { createClient } from "@/libs/supabase/server";
 import { resolveIosVolume, resolveAndroidVolume } from "@/libs/keyword-autocomplete";
-import { computeAndroidTitleVolume, difficultyFromRatings, recomputeOpportunity } from "@/libs/keyword-volume";
+import { computeAndroidTitleVolume, difficultyFromRatings } from "@/libs/keyword-volume";
+import { scoreTrackedRow, dropFrozenLinks } from "@/libs/keyword-metrics-row";
 import { computeChance } from "@/libs/keyword-rank-match";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { type RawIosApp, getCachedIosSearch, searchIosLive } from "@/libs/keyword-relevancy";
@@ -29,11 +30,10 @@ function computeDiff(ratingCounts: number[]) {
 
 // Every app tracking this term in this storefront gets the fresh volume and
 // difficulty in its keyword_metrics row, so Keyword Research's table matches
-// the Inspector without waiting for the refresh cron, which skips a term
-// whose snapshot this check just wrote (see stale_keywords_for_refresh).
-// Admin client: the rows belong to other workspaces too. Rank stays as
-// stored (Chance is rescored with it): the cron owns rank, since it also
-// sends the rank-change pushes. Frozen links are left alone, as in the cron.
+// the Inspector without waiting for the next daily refresh. Admin client:
+// the rows belong to other workspaces too. Rank stays as stored (Chance is
+// rescored with it): the store worker owns rank, since it also sends the
+// rank-change pushes. Frozen links are left alone, as in the worker.
 // A restricted term (store hides its results) gets Chance 0 here too, so a
 // row scored before the store started hiding it doesn't keep its old Chance.
 async function syncTrackedRows(term: string, store: "ios" | "android", country: string, volume: number, diff: number, results: number) {
@@ -53,19 +53,11 @@ async function syncTrackedRows(term: string, store: "ios" | "android", country: 
     r.volume !== volume || r.diff !== diff || r.results !== results || r.chance !== computeChance(diff, r.rank, restricted));
   if (!stale.length) return;
 
-  const { data: frozenLinks } = await admin
-    .from("app_keywords")
-    .select("app_id, keyword_id")
-    .eq("status", "frozen")
-    .in("app_id", [...new Set(stale.map((r) => r.app_id))])
-    .in("keyword_id", [...new Set(stale.map((r) => r.keyword_id))]);
-  const frozen = new Set((frozenLinks ?? []).map((l) => `${l.app_id}:${l.keyword_id}`));
-
-  const updates = stale.filter((r) => !frozen.has(`${r.app_id}:${r.keyword_id}`)).map((r) => {
-    const chance = computeChance(diff, r.rank, restricted);
+  const updates = (await dropFrozenLinks(admin, stale)).map((r) => {
+    const { chance, opportunity } = scoreTrackedRow(r, { rank: r.rank, volume, diff, restricted });
     return {
       app_id: r.app_id, keyword_id: r.keyword_id, volume, diff, chance, results,
-      opportunity: recomputeOpportunity(r, volume, chance), updated_at: new Date().toISOString(),
+      opportunity, updated_at: new Date().toISOString(),
     };
   });
   if (updates.length) await admin.from("keyword_metrics").upsert(updates, { onConflict: "app_id,keyword_id" });

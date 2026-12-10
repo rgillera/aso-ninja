@@ -6,18 +6,10 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { IMPERSONATION_COOKIE, type Impersonation } from "@/libs/admin/impersonation";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
-import { searchIosLive } from "@/libs/keyword-relevancy";
-import { resolveIosVolume, resolveAndroidVolume } from "@/libs/keyword-autocomplete";
-import { recomputeOpportunity, computeIosVolumeAndDiff, computeAndroidTitleVolume, androidTop5Difficulty } from "@/libs/keyword-volume";
-import { findRankIdx, computeChance } from "@/libs/keyword-rank-match";
-import { isRestrictedSearch } from "@/libs/keyword-restricted";
-import { persistIpadRank } from "@/libs/store/ipad-only";
+import { refreshKeyword } from "@/libs/jobs/refresh-keyword";
 import { fetchAllRows } from "@/libs/supabase/fetch-all";
-import { playLang } from "@/libs/store/play-language";
 import { isBundleOffer } from "@/libs/stripe/bundles";
 import { BUNDLE_LINK_DURATIONS, createBundleLinkToken, type BundleLinkDuration } from "@/libs/stripe/bundle-link";
-
-type AdminClient = ReturnType<typeof createAdminClient>;
 
 // Every exported action here is reachable directly as its own server
 // endpoint regardless of which page rendered the button that calls it — the
@@ -174,139 +166,34 @@ export async function searchAppsAction(query: string, store: "ios" | "android" |
     .sort((a, b) => a.name.localeCompare(b.name) || a.store.localeCompare(b.store) || a.country.localeCompare(b.country));
 }
 
-// Refreshes keyword_metrics.rank/chance/volume (the per-app "current" cache)
-// for every app already tracking this term/store/country, using the result
-// names and volume this refresh just computed — same logic the cron uses via
-// refreshKeywordMetrics, and just as deliberately narrow: relevancy is never
-// touched, so a manual admin refresh can never clobber a keyword's existing
-// (possibly Gemini-scored) relevancy data; opportunity is only recomputed
-// from it.
-async function syncTrackedAppRanks(
-  admin: AdminClient, term: string, store: string, countryUpper: string, volume: number, resultNames: string[],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  resultIds: any[]
-) {
-  const { data: rows } = await admin
-    .from("keyword_metrics")
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .select("app_id, keyword_id, diff, relevancy, relevancy_scored, opportunity, apps!inner(name, store, country, store_id, icon_url, ipad_only), keywords!inner(term, status)" as any)
-    .eq("keywords.term", term)
-    .eq("keywords.status", "active")
-    .eq("apps.store", store)
-    .eq("apps.country", countryUpper);
-
-  if (!rows?.length) return;
-
-  // iPad-only apps never appear in the iPhone results — rank them from one
-  // extra iPad search, same as the cron's refreshKeywordMetrics. A failed or
-  // rate-limited iPad search leaves their rows untouched.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const ipadRows = (rows as any[]).filter((row) => store === "ios" && row.apps.ipad_only === true);
-  const ipadSearch = ipadRows.length ? await searchIosLive(term, countryUpper.toLowerCase(), "ipad") : null;
-  const ipadApps = Array.isArray(ipadSearch) ? ipadSearch : null;
-  const ipadRanks = new Map<string, number | null>();
-  if (ipadApps) {
-    for (const row of ipadRows) {
-      ipadRanks.set(row.app_id, await persistIpadRank(admin, {
-        term, country: countryUpper, storeId: row.apps.store_id, appName: row.apps.name, appIcon: row.apps.icon_url,
-      }, ipadApps));
-    }
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const updates = (rows as any[]).filter((row) => !ipadRows.includes(row) || ipadRanks.has(row.app_id)).map((row) => {
-    const rankIdx = findRankIdx(resultNames, row.apps.name, resultIds, row.apps.store_id);
-    const rank = ipadRanks.has(row.app_id) ? ipadRanks.get(row.app_id) ?? null : rankIdx >= 0 ? rankIdx + 1 : null;
-    const chance = computeChance(row.diff ?? 0, rank, isRestrictedSearch(resultNames.length, volume));
-    const opportunity = recomputeOpportunity(row, volume, chance);
-    return { app_id: row.app_id, keyword_id: row.keyword_id, rank, chance, volume, opportunity, results: resultNames.length, updated_at: new Date().toISOString() };
-  });
-
-  if (updates.length) await admin.from("keyword_metrics").upsert(updates, { onConflict: "app_id,keyword_id" });
-}
-
 export type RefreshResult =
   | { ok: true; resultsCount: number; recordedOn: string; volume: number }
   | { ok: false; error: string; rateLimited?: boolean };
 
-// Forces a fresh live rank + volume fetch for one (term, store, country)
-// triple, bypassing whatever staleness state the daily cron's fairness
-// rotation left it in — writes keyword_rankings_history +
-// keyword_volume_history (and syncs tracked apps' keyword_metrics rank/chance),
-// exactly as the cron does for this one keyword, on demand.
+// Forces a fresh live rank + volume check for one (term, store, country),
+// whatever the daily queue says: the store worker's own refreshKeyword, so
+// it writes exactly what the daily run writes (history, Beatable spots, every
+// tracking app's keyword_metrics row, failure backoff). fresh skips the
+// cached volume score; Apple calls go through the workers like any other
+// Vercel-side search. No rank-change push for a manual refresh: the changes
+// it collects are dropped.
 export async function refreshKeywordAction(term: string, store: "ios" | "android", country: string): Promise<RefreshResult> {
   await requireSuperAdmin();
 
-  const admin = createAdminClient();
-  const normTerm = term.toLowerCase().trim();
-  // keyword_volume_history/keyword_rankings_history store country lowercase
-  // (matches the store APIs' expected param); apps.country is stored
-  // uppercase — see comment on KeywordRefreshGroup.country.
-  const countryLower = country.toLowerCase();
-  const countryUpper = country.toUpperCase();
-  const today = new Date().toISOString().split("T")[0];
+  // History tables and the store APIs use lowercase countries; apps.country
+  // is uppercase (see KeywordRefreshGroup.country). refreshKeyword handles both.
+  const job = { term: term.toLowerCase().trim(), store, country: country.toLowerCase() };
+  const done: { results?: number; volume?: number } = {};
+  const outcome = await refreshKeyword(createAdminClient(), job, [], {
+    fresh: true, viaWorkers: true, onDone: (r) => Object.assign(done, r),
+  });
 
-  if (store === "ios") {
-    const result = await searchIosLive(normTerm, countryLower);
-    if (result === "rate_limited") return { ok: false, error: "Apple rate-limited this request. Try again in a minute.", rateLimited: true };
-    if (result === null) return { ok: false, error: "iTunes search failed." };
-
-    const { volume: ratingVolume, diff } = computeIosVolumeAndDiff(result, normTerm);
-    const volume = await resolveIosVolume(admin, normTerm, countryLower, ratingVolume, { fresh: true, apps: result });
-
-    await admin.from("keyword_volume_history").upsert(
-      { term: normTerm, store: "ios", country: countryLower, score: volume, diff, raw_apps: result, recorded_on: today },
-      { onConflict: "term,store,country,recorded_on" }
-    );
-
-    if (result.length) {
-      await admin.from("keyword_rankings_history").upsert(
-        result.map((a, i) => ({
-          keyword: normTerm, store: "ios", country: countryLower, recorded_on: today,
-          position: i + 1, app_id: String(a.trackId || a.trackName),
-          app_name: a.trackName, app_icon: a.artworkUrl,
-        })),
-        { onConflict: "keyword,store,country,recorded_on,app_id" }
-      );
-      await syncTrackedAppRanks(admin, normTerm, "ios", countryUpper, volume, result.map((a) => a.trackName), result.map((a) => a.trackId));
-    }
-
-    return { ok: true, resultsCount: result.length, recordedOn: today, volume };
+  if (outcome === "rate_limited") return { ok: false, error: "Apple rate-limited this request. Try again in a minute.", rateLimited: true };
+  const { results, volume } = done;
+  if (outcome === "failed" || results === undefined || volume === undefined) {
+    return { ok: false, error: store === "ios" ? "iTunes search failed." : "Google Play search failed." };
   }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let api: any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let apps: any[];
-  try {
-    const gplay = await import("google-play-scraper");
-    api = gplay.default ?? gplay;
-    apps = await api.search({ term: normTerm, country: countryLower, lang: playLang(countryLower), num: 250 });
-  } catch {
-    return { ok: false, error: "Google Play search failed." };
-  }
-
-  const { diff } = await androidTop5Difficulty(api, apps, countryLower);
-  const volume = await resolveAndroidVolume(admin, normTerm, countryLower, computeAndroidTitleVolume(apps, normTerm), { fresh: true });
-
-  await admin.from("keyword_volume_history").upsert(
-    { term: normTerm, store: "android", country: countryLower, score: volume, diff, recorded_on: today },
-    { onConflict: "term,store,country,recorded_on" }
-  );
-
-  if (apps.length) {
-    await admin.from("keyword_rankings_history").upsert(
-      apps.map((a, i) => ({
-        keyword: normTerm, store: "android", country: countryLower, recorded_on: today,
-        position: i + 1, app_id: a.appId ?? a.title, app_name: a.title, app_icon: a.icon,
-      })),
-      { onConflict: "keyword,store,country,recorded_on,app_id" }
-    );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await syncTrackedAppRanks(admin, normTerm, "android", countryUpper, volume, apps.map((a: any) => a.title ?? ""), apps.map((a: any) => a.appId));
-  }
-
-  return { ok: true, resultsCount: apps.length, recordedOn: today, volume };
+  return { ok: true, resultsCount: results, recordedOn: new Date().toISOString().split("T")[0], volume };
 }
 
 // Starts a read-only "view as" session for userId (see

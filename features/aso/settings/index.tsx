@@ -10,6 +10,7 @@ import { ConnectAsaForm } from "@/features/asa/active-bids/ConnectAsaForm";
 import type { App } from "@/libs/contracts";
 import type { ConnectionStatus, OtherAppsResult } from "@/libs/store-connections/types";
 import type { AsaConnectionStatus } from "@/libs/asa-connections/types";
+import { useLatestRequest } from "@/features/dashboard/useLatestRequest";
 
 type Props = { app: App };
 
@@ -380,13 +381,16 @@ export default function AppConnectionSettings({ app }: Props) {
   // handleSync/handleDisconnect intentionally don't flip it back on, so the
   // whole panel doesn't flash back to the skeleton (those already have their
   // own button-level spinners).
+  // Only the latest call's response is applied (see useLatestRequest).
+  const nextStatusRequest = useLatestRequest();
   const loadStatus = useCallback(() => {
+    const isLatest = nextStatusRequest();
     return fetch(`/api/apps/${app.id}/connect`)
       .then((res) => res.json())
-      .then((data: ConnectionStatus) => setConnection(data))
-      .catch(() => setConnection({ connected: false }))
-      .finally(() => setLoading(false));
-  }, [app.id]);
+      .then((data: ConnectionStatus) => { if (isLatest()) setConnection(data); })
+      .catch(() => { if (isLatest()) setConnection({ connected: false }); })
+      .finally(() => { if (isLatest()) setLoading(false); });
+  }, [app.id, nextStatusRequest]);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
 
@@ -467,13 +471,15 @@ export default function AppConnectionSettings({ app }: Props) {
   // alongside the per-app store connection, saves a trip to a separate
   // settings page for the common case of setting it up right after
   // connecting the app itself.
+  const nextAsaRequest = useLatestRequest();
   const loadAsaStatus = useCallback(() => {
+    const isLatest = nextAsaRequest();
     return fetch(`/api/asa/connect?workspaceId=${app.workspace_id}`)
       .then((res) => res.json())
-      .then((data: AsaConnectionStatus) => setAsaConnection(data))
-      .catch(() => setAsaConnection({ connected: false }))
-      .finally(() => setAsaLoading(false));
-  }, [app.workspace_id]);
+      .then((data: AsaConnectionStatus) => { if (isLatest()) setAsaConnection(data); })
+      .catch(() => { if (isLatest()) setAsaConnection({ connected: false }); })
+      .finally(() => { if (isLatest()) setAsaLoading(false); });
+  }, [app.workspace_id, nextAsaRequest]);
 
   useEffect(() => {
     if (app.store !== "ios") return;

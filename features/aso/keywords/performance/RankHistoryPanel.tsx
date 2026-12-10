@@ -130,23 +130,27 @@ export function RankHistoryPanel({ term, storeId, store, country, onClose, inlin
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({ keyword: term, store, country, storeId, workspaceId });
     fetch(`/api/keywords/rankings-history?${params}`)
       .then((r) => r.json())
       .then((d) => {
+        if (cancelled) return;
         setWeekly(d.weekly ?? []);
         setUnlockedWeeks(typeof d.unlockedWeeks === "number" ? d.unlockedWeeks : 0);
         setUnlockedMonths(typeof d.unlockedMonths === "number" ? d.unlockedMonths : REPORT_MONTHS);
         setFirstRecordedOn(d.firstRecordedOn ?? null);
       })
       .catch(() => {
+        if (cancelled) return;
         setWeekly([]);
         setUnlockedWeeks(0);
         setUnlockedMonths(REPORT_MONTHS);
         setFirstRecordedOn(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [term, storeId, store, country, workspaceId]);
 
   // Always a full ~52-week window; the oldest `weekly.length - unlockedWeeks`
