@@ -30,6 +30,7 @@ import {
   XMarkIcon,
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
+  PlusCircleIcon,
 } from "@heroicons/react/24/outline";
 import { VolumeBar, TranslateToggle } from "@/features/aso/keywords/research/ui";
 import { countryFlag } from "@/libs/countries";
@@ -261,8 +262,9 @@ export const DEMO_RESTART_EVENT = "appaso:hero-demo-restart";
 
 // The mockup below is laid out at a fixed desktop width. Below that width we
 // scale the whole thing down to fit instead of letting it overflow into a
-// tall, sideways-scrolling slice on mobile.
-const DEMO_WIDTH = 1000;
+// tall, sideways-scrolling slice on mobile. Wide enough that, with the side
+// pane docked, the table keeps roughly the room the real split view gives it.
+const DEMO_WIDTH = 1200;
 
 // Section heading, styled like SectionHeading in DashboardSidebar.tsx. Open
 // sections hide their chevron until hover there, so only closed ones show it.
@@ -314,35 +316,42 @@ function FooterRow({ icon: Icon, label, badge }: { icon: typeof Squares2X2Icon; 
   );
 }
 
+// Light-mode copies of KeywordPill and KeywordPillSection
+// (features/aso/keywords/research/KeywordPillSection.tsx).
 function Chip({ label, active }: { label: string; active?: boolean }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap ${
+      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs whitespace-nowrap ${
         active
           ? "bg-indigo-500/20 text-indigo-600 ring-1 ring-indigo-500/40"
-          : "bg-black/[0.04] text-gray-600"
+          : "bg-gray-50 text-gray-700"
       }`}
     >
-      {active ? <CheckIcon className="size-2.5" /> : <PlusIcon className="size-2.5" />}
+      {active ? <CheckIcon className="size-3 text-indigo-600" /> : <PlusIcon className="size-3 text-gray-500" />}
       {label}
     </span>
   );
 }
 
-function KeywordGroup({ label, count, chips }: { label: string; count: string; chips: { label: string; active?: boolean }[] }) {
+function KeywordGroup({ label, count, chips, more }: { label: string; count: string; chips: { label: string; active?: boolean }[]; more?: number }) {
   return (
     <div className="px-4 py-3 border-b border-black/[0.04] last:border-b-0">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">
-          {label} <span className="text-gray-400 normal-case font-normal">{count}</span>
-        </span>
-        <span className="text-[11px] text-indigo-600">+ Analyze all</span>
+      <div className="flex items-center justify-between mb-2.5">
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">
+            <span className="text-indigo-600">✦</span>
+            {label}
+          </span>
+          <span className="text-[10px] text-gray-400">{count}</span>
+        </div>
+        <span className="text-xs text-indigo-600">+ Analyze all</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {chips.map((c) => (
           <Chip key={c.label} label={c.label} active={c.active} />
         ))}
       </div>
+      {more ? <p className="mt-2 text-[11px] text-indigo-600">Show more ({more} more)</p> : null}
     </div>
   );
 }
@@ -430,6 +439,9 @@ export function DashboardHeroDemo() {
   const sheetCellRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [naturalHeight, setNaturalHeight] = useState(0);
+  // The split row's height with the pane closed, kept while it's open.
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [splitHeight, setSplitHeight] = useState(0);
 
   const [stepIndex, setStepIndex] = useState(0);
   const [typed, setTyped] = useState(0);
@@ -603,6 +615,13 @@ export function DashboardHeroDemo() {
   // anything) so it keeps filling wider containers instead of leaving a gap.
   const scaled = scale < 1;
 
+  // Measure the split row while the pane is closed (its natural height), so
+  // opening the pane can hold it there.
+  useLayoutEffect(() => {
+    if (paneOpen || !splitRef.current) return;
+    setSplitHeight(splitRef.current.offsetHeight);
+  }, [paneOpen, step, scale]);
+
   return (
     <div>
     <div
@@ -611,7 +630,7 @@ export function DashboardHeroDemo() {
       style={scaled ? { height: naturalHeight * scale } : undefined}
     >
       <div ref={innerRef} style={scaled ? { width: DEMO_WIDTH, transform: `scale(${scale})`, transformOrigin: "top left" } : undefined}>
-      <div ref={stageRef} data-theme="light" className="relative flex min-w-[1000px] rounded-xl bg-white ring-1 ring-black/[0.08] overflow-hidden">
+      <div ref={stageRef} data-theme="light" className="relative flex min-w-[1200px] rounded-xl bg-white ring-1 ring-black/[0.08] overflow-hidden">
         {running && <Cursor x={cursor.x} y={cursor.y} pressed={pressed} visible={step !== "reset"} />}
 
         {/* Sidebar — mirrors features/dashboard/DashboardSidebar.tsx's structure,
@@ -708,6 +727,14 @@ export function DashboardHeroDemo() {
             </div>
           </div>
 
+          {/* Split view, as InspectorSplit lays it out on a wide screen: the
+              page's content on the left and, once a keyword is opened, the
+              side pane docked beside it under the app header (not over it).
+              The row keeps the height it has with the pane closed, so the
+              hero never changes height when the narrower left side wraps
+              more; the left side just clips, like the real one scrolls. */}
+          <div ref={splitRef} className="flex" style={paneOpen && splitHeight ? { height: splitHeight } : undefined}>
+          <div className="min-w-0 flex-1 overflow-hidden">
           {/* Keyword Suggestions panel */}
           <div className="mx-5 mt-4 rounded-xl bg-white shadow-sm ring-1 ring-black/[0.08] overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-black/[0.08]">
@@ -719,7 +746,7 @@ export function DashboardHeroDemo() {
               <span className="px-3.5 py-3 text-xs font-medium border-b-2 border-indigo-400 text-gray-900 shrink-0">Metadata</span>
               <span className="px-3.5 py-3 text-xs font-medium text-gray-500 shrink-0">Competitor Gap</span>
               <span className="flex items-center gap-1.5 px-3.5 py-3 text-xs font-medium text-gray-500 shrink-0">
-                <SparklesIcon className="size-3" />
+                <span className="text-[10px]">✦</span>
                 AI Suggestions
               </span>
               <div className="ml-auto flex items-center px-3.5 py-3 shrink-0">
@@ -741,8 +768,8 @@ export function DashboardHeroDemo() {
                 { label: "friendships" }, { label: "share" }, { label: "instagram", active: true },
                 { label: "meta" }, { label: "connect" }, { label: "friends" }, { label: "fans" },
                 { label: "people" }, { label: "around" }, { label: "explore" }, { label: "interests" },
-                { label: "post" }, { label: "what's" }, { label: "going" }, { label: "daily" },
               ]}
+              more={5}
             />
           </div>
 
@@ -774,7 +801,7 @@ export function DashboardHeroDemo() {
             <div className="flex items-center gap-2 px-3 py-2 border-b border-black/[0.08]">
               <div
                 ref={inputRef}
-                className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs transition-shadow ${
+                className={`min-w-0 flex-1 truncate whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-shadow ${
                   inputText || step === "typing" ? "bg-white text-gray-800 ring-2 ring-indigo-500/40" : "bg-gray-50 text-gray-400"
                 }`}
               >
@@ -903,17 +930,16 @@ export function DashboardHeroDemo() {
               </table>
             </div>
           </div>
+          </div>
 
           {/* Side pane — Keyword Research's docked Inspector / Long Tail /
               Performance (features/aso/keywords/inspector/InspectorSplit),
-              opened by the row's Details over the right of the screen. Always
-              rendered (just faded out) so the cursor can measure its targets;
-              it only fades and nudges in, so those measurements stay put. */}
+              opened by the row's Details. It appears at once, like the real
+              one, and the table beside it narrows; only its contents fade in.
+              Its cursor targets are only aimed at while it's open. */}
           <div
             aria-hidden={!paneOpen}
-            className={`absolute inset-y-0 right-0 z-20 w-[500px] overflow-hidden border-l border-black/[0.08] bg-[#f7f7f8] shadow-[-12px_0_24px_-12px_rgba(0,0,0,0.12)] transition-all duration-500 ${
-              paneOpen ? "opacity-100 translate-x-0" : "pointer-events-none opacity-0 translate-x-3"
-            }`}
+            className={`${paneOpen ? "flex" : "hidden"} w-[460px] shrink-0 flex-col overflow-hidden border-l border-black/[0.08] bg-[#f7f7f8]`}
           >
             {/* Tab bar */}
             <div className="flex items-center gap-1 px-3 py-2 border-b border-black/[0.08]">
@@ -937,7 +963,7 @@ export function DashboardHeroDemo() {
 
             {/* Inspector tab: one strip of numbers, beatable spots, your rank,
                 then the live results with the keyword highlighted. */}
-            <div className={`space-y-3 px-4 py-4 ${paneTab === "inspector" ? "" : "hidden"}`}>
+            <div className={`space-y-3 px-4 py-4 animate-[hero-fade-in_300ms_ease-out] ${paneTab === "inspector" ? "" : "hidden"}`}>
               <p className="text-sm font-semibold text-gray-900">&ldquo;{NEW_ROW.keyword}&rdquo;</p>
 
               <div className="grid grid-cols-4 gap-px overflow-hidden rounded-xl bg-gray-950/[0.07] ring-1 ring-gray-950/[0.07] shadow-sm">
@@ -1023,7 +1049,7 @@ export function DashboardHeroDemo() {
             </div>
 
             {/* Long Tail tab: just this keyword's variations, easiest first. */}
-            <div className={`px-4 py-4 ${paneTab === "longTail" ? "" : "hidden"}`}>
+            <div className={`px-4 py-5 animate-[hero-fade-in_300ms_ease-out] ${paneTab === "longTail" ? "" : "hidden"}`}>
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-gray-900">Long tail for &ldquo;{NEW_ROW.keyword}&rdquo;</p>
@@ -1089,7 +1115,17 @@ export function DashboardHeroDemo() {
                       );
                     })}
               </div>
+              {/* Same "Generate more" as the real pane, under the table. */}
+              {!longTailLoading && (
+                <div className="mt-3 flex justify-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-indigo-600">
+                    <PlusCircleIcon className="size-3.5" />
+                    Generate more
+                  </span>
+                </div>
+              )}
             </div>
+          </div>
           </div>
 
           {/* Keyword Performance — a trimmed copy of features/aso/keywords/
