@@ -378,7 +378,9 @@ async function keywordFindings(
     const top10 = rank != null && rank <= 10;
     const r = rel(k);
     if (!top10 && (r == null || r >= 60) && k.popularity >= 30 && k.difficulty <= 60 && (rank != null || deep(k))) targets.push({ k, rank, kind: "opportunity", where, order });
-    else if (!top10 && k.popularity >= 45 && k.difficulty >= 65) targets.push({ k, rank, kind: "hard", where, order });
+    // On iOS the description isn't indexed, so a hard term only it mentions
+    // isn't one the app is competing for: no finding.
+    else if (!top10 && k.popularity >= 45 && k.difficulty >= 65) { if (!(store === "ios" && where === "description")) targets.push({ k, rank, kind: "hard", where, order }); }
     // A term only the description mentions takes no title/subtitle space.
     // A barely searched tagline is kw-title-low's story (section 3).
     else if (k.popularity <= 20 && where !== "description" && k.term !== taglineTerm) targets.push({ k, rank, kind: "low", where, order });
