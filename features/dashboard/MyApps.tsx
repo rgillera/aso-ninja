@@ -12,7 +12,6 @@ import {
   CheckIcon,
   PencilSquareIcon,
   CheckCircleIcon,
-  TrashIcon,
   XMarkIcon,
   ArrowTrendingUpIcon,
   ChevronLeftIcon,
@@ -198,8 +197,7 @@ function AppRow({
   const selectApp = useSelectApp();
   const router = useRouter();
   const [editingCountries, setEditingCountries] = useState(false);
-  const canEditCountries = entries.length > 1;
-  const showRemoveCountry = editingCountries && canEditCountries;
+  const showRemoveCountry = editingCountries;
 
   // Scoped to one country entry, so the keyword pages open with that
   // country's tracked app selected rather than always the primary one.
@@ -271,7 +269,7 @@ function AppRow({
         <p className="text-xs text-gray-500 truncate mt-0.5">{primary.bundle_id}</p>
       </Link>
 
-      {/* Country badges + remove button */}
+      {/* Country badges + edit button */}
       <div className="flex items-center gap-2 min-w-0 shrink">
         <div className="flex flex-wrap justify-end gap-1.5 min-w-0">
           {entries.filter((app) => app.country).map((app, i) =>
@@ -317,9 +315,12 @@ function AppRow({
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      onRequestRemoveCountry(group, app);
+                      // Removing the last country removes the whole app, so use
+                      // the app dialog (it also clears the recent-apps entry).
+                      if (entries.length === 1) onRequestDelete(group);
+                      else onRequestRemoveCountry(group, app);
                     }}
-                    title={`Stop tracking ${app.country}`}
+                    title={entries.length === 1 ? "Remove app" : `Stop tracking ${app.country}`}
                     className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-red-500 text-white ring-2 ring-[#141417] light:ring-white hover:bg-red-600 transition-colors"
                   >
                     <XMarkIcon className="size-2.5 stroke-[3]" />
@@ -331,30 +332,16 @@ function AppRow({
           )}
         </div>
 
-        {/* Always rendered so pills line up across rows; hidden when there's only one country */}
         <button
           onClick={() => setEditingCountries((v) => !v)}
-          disabled={!canEditCountries}
-          aria-hidden={!canEditCountries}
-          tabIndex={canEditCountries ? undefined : -1}
           className={`shrink-0 p-1.5 rounded-lg transition-all ${
-            !canEditCountries
-              ? "invisible"
-              : showRemoveCountry
+            showRemoveCountry
               ? "text-indigo-400 light:text-indigo-600 bg-indigo-500/10 hover:bg-indigo-500/20"
               : "opacity-0 group-hover:opacity-100 text-gray-600 light:text-gray-400 hover:text-indigo-400 light:hover:text-indigo-600 hover:bg-indigo-500/10"
           }`}
           title={showRemoveCountry ? "Done editing countries" : "Edit countries"}
         >
           {showRemoveCountry ? <CheckIcon className="size-4" /> : <PencilSquareIcon className="size-4" />}
-        </button>
-
-        <button
-          onClick={() => onRequestDelete(group)}
-          className="shrink-0 opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-600 light:text-gray-400 hover:text-red-400 light:hover:text-red-600 hover:bg-red-500/10 transition-all"
-          title="Remove app"
-        >
-          <TrashIcon className="size-4" />
         </button>
       </div>
     </div>
