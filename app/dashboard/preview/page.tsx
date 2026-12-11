@@ -8,6 +8,7 @@ import MetadataBenchmark from "@/features/aso/metadata/benchmark";
 import { fetchStoreData, loadCategoryBenchmark } from "@/libs/store/load-benchmark";
 import { daysSince } from "@/libs/store/benchmark-utils";
 import { dismissedSuggestionsCookieName, parseDismissedSuggestionsCookie } from "@/features/aso/reports/dismissedSuggestions";
+import { resolveActiveWorkspaceId } from "@/libs/workspace";
 import type { App, Workspace } from "@/libs/contracts";
 
 type PageProps = {
@@ -38,10 +39,17 @@ export default async function Page({ searchParams }: PageProps) {
     .order("created_at", { ascending: true });
 
   const allWorkspaces = (workspaces ?? []) as Workspace[];
-  const firstWorkspace = allWorkspaces[0];
+  // The workspace you're in (lastWorkspaceId cookie), not the oldest one, so
+  // "already followed" checks the right workspace's apps.
+  const activeWorkspaceId = resolveActiveWorkspaceId(
+    allWorkspaces,
+    undefined,
+    (await cookies()).get("lastWorkspaceId")?.value
+  );
+  const activeWorkspace = allWorkspaces.find((w) => w.id === activeWorkspaceId);
 
-  const { data: appsData } = firstWorkspace
-    ? await supabase.from("apps").select("*").eq("workspace_id", firstWorkspace.id).order("created_at", { ascending: false })
+  const { data: appsData } = activeWorkspace
+    ? await supabase.from("apps").select("*").eq("workspace_id", activeWorkspace.id).order("created_at", { ascending: false })
     : { data: [] };
 
   const allApps = (appsData ?? []) as App[];
@@ -64,7 +72,7 @@ export default async function Page({ searchParams }: PageProps) {
   // Synthetic App — not in DB, no workspace
   const syntheticApp: App = {
     id: "__preview__",
-    workspace_id: firstWorkspace?.id ?? "",
+    workspace_id: activeWorkspace?.id ?? "",
     name: name,
     store: store as "ios" | "android",
     bundle_id: bundleId,

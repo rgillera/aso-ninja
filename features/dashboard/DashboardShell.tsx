@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { usePathname, useParams, useSearchParams, useRouter } from "next/navigation";
 import { Bars3Icon } from "@heroicons/react/24/outline";
 import DashboardSidebar from "./DashboardSidebar";
@@ -95,6 +95,8 @@ type Props = {
   lastWorkspaceId?: string;
   accessByWorkspace: Record<string, WorkspaceAccess[]>;
   roleByWorkspace: Record<string, WorkspaceRole>;
+  /** Workspace the initial* plan props belong to. */
+  initialWorkspaceId?: string;
   initialPlanSlug?: PlanSlug;
   initialWorkspaceLimit?: number | null;
   initialCompetitorLimit?: number | null;
@@ -110,7 +112,7 @@ type Props = {
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, lastWorkspaceId, accessByWorkspace, roleByWorkspace, initialPlanSlug, initialWorkspaceLimit, initialCompetitorLimit, initialTrialEndsAt, initialCanStartTrial, initialShowOnboarding, initialTheme, initialSidebarCollapsed, initialSidebarSections, children }: Props) {
+export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, lastWorkspaceId, accessByWorkspace, roleByWorkspace, initialWorkspaceId, initialPlanSlug, initialWorkspaceLimit, initialCompetitorLimit, initialTrialEndsAt, initialCanStartTrial, initialShowOnboarding, initialTheme, initialSidebarCollapsed, initialSidebarSections, children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const rawParams = useParams<{ id?: string }>();
@@ -327,29 +329,70 @@ export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, la
   // recent-apps entry with the wrong workspace and leak it across workspaces.
   const activeWorkspaceApps = allApps.filter(a => a.workspace_id === activeWorkspaceId);
 
-  const [planSlug, setPlanSlug] = useState<PlanSlug>(initialPlanSlug ?? "free");
-  const [workspaceLimit, setWorkspaceLimit] = useState<number | null>(initialWorkspaceLimit ?? 1);
-  const [competitorLimit, setCompetitorLimit] = useState<number | null>(initialCompetitorLimit === undefined ? 1 : initialCompetitorLimit);
-  const [trialEndsAt, setTrialEndsAt] = useState<string | null>(initialTrialEndsAt ?? null);
-  const [canStartTrial, setCanStartTrial] = useState(initialCanStartTrial ?? false);
+  // Plan state per workspace, so switching workspaces reads the new one's
+  // plan straight from here instead of showing the previous workspace's plan
+  // until a server round trip lands (the sidebar badge visibly flickered).
+  // Seeded with the server's pick, then every workspace is loaded on mount.
+  type PlanInfo = {
+    slug: PlanSlug;
+    workspaceLimit: number | null;
+    competitorLimit: number | null;
+    trialEndsAt: string | null;
+    canStartTrial: boolean;
+  };
+  const [planCache, setPlanCache] = useState<Record<string, PlanInfo>>(() =>
+    initialWorkspaceId && initialPlanSlug
+      ? {
+          [initialWorkspaceId]: {
+            slug: initialPlanSlug,
+            workspaceLimit: initialWorkspaceLimit ?? 1,
+            competitorLimit: initialCompetitorLimit === undefined ? 1 : initialCompetitorLimit,
+            trialEndsAt: initialTrialEndsAt ?? null,
+            canStartTrial: initialCanStartTrial ?? false,
+          },
+        }
+      : {}
+  );
+  // Until the active workspace's plan loads (rare once warmed), gating falls
+  // back to the server's initial plan and the sidebar hides its plan pill.
+  const shownPlan = activeWorkspaceId ? planCache[activeWorkspaceId] : undefined;
+  const planLoading = !shownPlan;
+  const planSlug: PlanSlug = shownPlan?.slug ?? initialPlanSlug ?? "free";
+  const workspaceLimit = shownPlan ? shownPlan.workspaceLimit : (initialWorkspaceLimit ?? 1);
+  const competitorLimit = shownPlan ? shownPlan.competitorLimit : (initialCompetitorLimit === undefined ? 1 : initialCompetitorLimit);
+  const trialEndsAt = shownPlan ? shownPlan.trialEndsAt : (initialTrialEndsAt ?? null);
+  const canStartTrial = shownPlan ? shownPlan.canStartTrial : (initialCanStartTrial ?? false);
+
+  const storePlan = useCallback((workspaceId: string, result: Awaited<ReturnType<typeof getWorkspacePlanState>>) => {
+    if ("error" in result) return;
+    setPlanCache((prev) => ({
+      ...prev,
+      [workspaceId]: {
+        slug: result.plan.slug,
+        workspaceLimit: result.plan.workspace_limit,
+        competitorLimit: result.plan.competitor_limit,
+        trialEndsAt: result.trialEndsAt,
+        canStartTrial: result.canStartTrial,
+      },
+    }));
+  }, []);
+
+  // Warm every workspace's plan so a later switch has nothing to wait for.
+  const workspaceIdsKey = workspaces.map((w) => w.id).join(",");
+  useEffect(() => {
+    for (const id of workspaceIdsKey ? workspaceIdsKey.split(",") : []) {
+      if (id !== activeWorkspaceId) getWorkspacePlanState(id).then((r) => storePlan(id, r));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per workspace list
+  }, [workspaceIdsKey, storePlan]);
+
   // Bumped after the opt-in trial starts, to reload the plan it unlocked.
   const [planVersion, setPlanVersion] = useState(0);
+  // Always refresh the active workspace, so a plan change shows up.
   useEffect(() => {
     if (!activeWorkspaceId) return;
-    let cancelled = false;
-    getWorkspacePlanState(activeWorkspaceId).then((result) => {
-      if (!cancelled && !("error" in result)) {
-        setPlanSlug(result.plan.slug);
-        setWorkspaceLimit(result.plan.workspace_limit);
-        setCompetitorLimit(result.plan.competitor_limit);
-        setTrialEndsAt(result.trialEndsAt);
-        setCanStartTrial(result.canStartTrial);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspaceId, planVersion]);
+    getWorkspacePlanState(activeWorkspaceId).then((r) => storePlan(activeWorkspaceId, r));
+  }, [activeWorkspaceId, planVersion, storePlan]);
 
   // Bounce away from a product area the current member's access doesn't cover
   // for the active workspace — mirrors the sections hidden in DashboardSidebar,
@@ -498,6 +541,7 @@ export function DashboardShell({ workspaces, allApps, lastAppId, lastPreview, la
           access={currentAccess}
           role={currentRole}
           planSlug={planSlug}
+          planLoading={planLoading}
           workspaceLimit={workspaceLimit}
           initialCollapsed={initialSidebarCollapsed}
           initialSections={initialSidebarSections}

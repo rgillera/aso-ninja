@@ -175,6 +175,8 @@ type Props = {
   /** The current member's role in the active workspace — only owners can manage billing */
   role?: WorkspaceRole;
   planSlug?: PlanSlug;
+  /** The active workspace's plan hasn't loaded yet: hide the plan pill rather than show another workspace's */
+  planLoading?: boolean;
   /** Max workspaces the current user may own under their plan; null = unlimited */
   workspaceLimit?: number | null;
   /** Collapsed to the icon rail on first render, from the sidebarCollapsed cookie */
@@ -201,6 +203,7 @@ export default function DashboardSidebar({
   access,
   role,
   planSlug = "free",
+  planLoading = false,
   workspaceLimit,
   initialCollapsed = false,
   initialSections = {},
@@ -671,7 +674,7 @@ export default function DashboardSidebar({
           >
             <CreditCardIcon className="size-5 shrink-0" />
             <span className={`flex-1 ${railHide}`}>Manage Plan</span>
-            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${railHide} ${planBadge.className}`}>
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${railHide} ${planBadge.className} ${planLoading ? "invisible" : ""}`}>
               {planBadge.label}
             </span>
           </a>
@@ -682,7 +685,7 @@ export default function DashboardSidebar({
           >
             <CreditCardIcon className="size-5 shrink-0" />
             <span className={`flex-1 ${railHide}`}>Manage Plan</span>
-            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium opacity-60 ${railHide} ${planBadge.className}`}>
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium opacity-60 ${railHide} ${planBadge.className} ${planLoading ? "invisible" : ""}`}>
               {planBadge.label}
             </span>
           </div>

@@ -96,6 +96,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         lastWorkspaceId={lastWorkspaceId}
         accessByWorkspace={accessByWorkspace}
         roleByWorkspace={roleByWorkspace}
+        initialWorkspaceId={initialWorkspaceId}
         initialPlanSlug={initialPlanSlug}
         initialWorkspaceLimit={initialWorkspaceLimit}
         initialCompetitorLimit={initialCompetitorLimit}

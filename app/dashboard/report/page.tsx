@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/libs/supabase/server";
+import { resolveActiveWorkspaceId } from "@/libs/workspace";
 import type { App, Workspace } from "@/libs/contracts";
 import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 
@@ -17,7 +18,10 @@ export default async function Page({ searchParams }: PageProps) {
   // Prefers the workspace the sidebar was actually showing (?ws=, passed by
   // reportHref()) over the first-created one — otherwise a non-default
   // workspace with no tracked app yet always bounces to workspace #1's apps.
-  const activeWorkspace = allWorkspaces.find(w => w.id === ws) ?? allWorkspaces[0];
+  // Then the lastWorkspaceId cookie, like the sidebar, so a link without ?ws=
+  // stays on the workspace you switched to.
+  const activeWorkspaceId = resolveActiveWorkspaceId(allWorkspaces, ws, cookieStore.get("lastWorkspaceId")?.value);
+  const activeWorkspace = allWorkspaces.find(w => w.id === activeWorkspaceId);
   const { data: apps } = activeWorkspace
     ? await supabase.from("apps").select("*").eq("workspace_id", activeWorkspace.id).order("created_at", { ascending: false })
     : { data: [] };

@@ -1,9 +1,11 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/libs/supabase/server";
 import { getWorkspacePlanState } from "@/features/subscription/actions";
 import { createStripeClient } from "@/libs/stripe/server";
 import SubscriptionPage from "@/features/subscription/SubscriptionPage";
 import { SubscriptionPageViewTracker } from "@/features/activity/SubscriptionPageViewTracker";
+import { resolveActiveWorkspaceId } from "@/libs/workspace";
 import type { Workspace } from "@/libs/contracts";
 
 type PageProps = { searchParams: Promise<{ ws?: string }> };
@@ -46,7 +48,12 @@ export default async function Page({ searchParams }: PageProps) {
     .select("*")
     .order("created_at", { ascending: true });
   const allWorkspaces = (workspaces ?? []) as Workspace[];
-  const activeWorkspaceId = allWorkspaces.find((w) => w.id === wsParam)?.id ?? allWorkspaces[0]?.id;
+  // Same chain as the sidebar (?ws= > lastWorkspaceId cookie > oldest). The
+  // sidebar's Manage Plan link carries no ?ws=, so falling straight back to
+  // the oldest workspace sent owners of a switched-to workspace to a
+  // workspace they only belong to, and the owner check bounced them.
+  const lastWorkspaceId = (await cookies()).get("lastWorkspaceId")?.value;
+  const activeWorkspaceId = resolveActiveWorkspaceId(allWorkspaces, wsParam, lastWorkspaceId);
 
   if (!activeWorkspaceId) {
     return (
