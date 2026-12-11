@@ -63,7 +63,6 @@ function ConfirmUnfollowDialog({
 }
 
 export function FollowButton({ app }: { app: ActiveApp }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const workspaceId = useWorkspaceId();
@@ -76,6 +75,17 @@ export function FollowButton({ app }: { app: ActiveApp }) {
   function handleFollow() {
     if (!app.bundle_id || !app.store_id) return;
     setError(null);
+    // On the untracked-preview route the URL still encodes the "__preview__"
+    // app, so the action redirects straight to the now-tracked app (keeping
+    // the current sub-page) in its own response. Elsewhere the action's
+    // refresh() already re-renders the page; no client refresh needed.
+    const subpage = searchParams.get("page");
+    const redirectToSubpage =
+      pathname !== "/dashboard/preview"
+        ? undefined
+        : subpage === "preview" || subpage === "timeline" || subpage === "benchmark"
+          ? subpage
+          : "report";
     startTransition(async () => {
       const res = await followAppAction({
         workspaceId,
@@ -85,25 +95,9 @@ export function FollowButton({ app }: { app: ActiveApp }) {
         storeId: app.store_id!,
         iconUrl: app.icon_url,
         country: app.country ?? null,
+        redirectToSubpage,
       });
-      if ("error" in res) {
-        setError(res.error);
-        return;
-      }
-      // On the untracked-preview route the URL itself still encodes the
-      // "__preview__" app — refresh() alone leaves it there until the page's
-      // own redirect-if-tracked check re-runs, which isn't guaranteed to
-      // happen promptly. Navigate explicitly to the now-tracked app so the
-      // header updates immediately, preserving the current sub-page.
-      if (pathname === "/dashboard/preview") {
-        const subpage = searchParams.get("page");
-        const target = subpage === "preview" || subpage === "timeline" || subpage === "benchmark"
-          ? subpage
-          : "report";
-        router.push(`/dashboard/apps/${res.id}/${target}`);
-        return;
-      }
-      router.refresh();
+      if (res && "error" in res) setError(res.error);
     });
   }
 
@@ -112,7 +106,6 @@ export function FollowButton({ app }: { app: ActiveApp }) {
     startTransition(async () => {
       await deleteAppAction(app.id!);
       setConfirmOpen(false);
-      router.refresh();
     });
   }
 

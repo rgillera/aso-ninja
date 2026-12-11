@@ -2,6 +2,7 @@
 
 import { after } from "next/server";
 import { revalidatePath, refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { createClient, isImpersonating } from "@/libs/supabase/server";
 import { VIEW_ONLY_ERROR } from "@/libs/admin/impersonation";
 import { syncNewConnectedCountry } from "@/libs/resolve-app";
@@ -80,6 +81,10 @@ export type FollowAppInput = {
   storeId: string;
   iconUrl: string | null;
   country: string | null;
+  // Set when following from the untracked-preview route: the action redirects
+  // to this sub-page of the newly tracked app in the same response, instead
+  // of re-rendering the preview and then navigating (two full renders).
+  redirectToSubpage?: "report" | "preview" | "timeline" | "benchmark";
 };
 
 export async function followAppAction(
@@ -110,10 +115,13 @@ export async function followAppAction(
   if (error || !data) return { error: error?.message ?? "Failed to follow app." };
 
   // First sync for a country added to an already-connected bundle (see
-  // libs/resolve-app.ts).
-  await syncNewConnectedCountry(data.id);
+  // libs/resolve-app.ts). Runs after the response so a first sync doesn't
+  // hold up the follow; the row shows pending until it finishes.
+  const appId = data.id;
+  after(() => syncNewConnectedCountry(appId));
 
   revalidatePath("/dashboard");
+  if (input.redirectToSubpage) redirect(`/dashboard/apps/${data.id}/${input.redirectToSubpage}`);
   refresh();
   return { id: data.id };
 }
