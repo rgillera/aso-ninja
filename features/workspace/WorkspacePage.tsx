@@ -76,6 +76,13 @@ export default function WorkspacePage({
   const [generalState, generalAction, generalPending] = useActionState(updateWorkspaceAction, null);
   const [inviteState, inviteAction, invitePending] = useActionState(inviteMemberAction, null);
   const [localMembers, setLocalMembers] = useState(members);
+  // Re-sync when the server sends a fresh list (e.g. after an invite adds
+  // someone); local state only covers optimistic removes.
+  const [prevMembers, setPrevMembers] = useState(members);
+  if (members !== prevMembers) {
+    setPrevMembers(members);
+    setLocalMembers(members);
+  }
   const [, startTransition] = useTransition();
 
   function handleRemove(member: MemberWithProfile) {

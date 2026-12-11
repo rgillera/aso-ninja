@@ -6,6 +6,12 @@ import { createClient, isImpersonating } from "@/libs/supabase/server";
 import { VIEW_ONLY_ERROR } from "@/libs/admin/impersonation";
 import { createAdminClient } from "@/libs/supabase/admin";
 import type { WorkspaceAccess, WorkspaceUsage } from "@/libs/contracts";
+import { getResendClient } from "@/libs/resend";
+import {
+  renderWorkspaceAddedHtml,
+  renderWorkspaceAddedText,
+  workspaceAddedSubject,
+} from "@/libs/email/workspace-added";
 
 export type WorkspaceState = { error?: string; success?: string } | null;
 
@@ -95,7 +101,48 @@ export async function inviteMemberAction(
   if (error?.code === "23505") return { error: "This user is already a member." };
   if (error) return { error: error.message };
 
-  return { success: `Invitation sent to ${email}.` };
+  revalidatePath(`/dashboard/settings/workspace/${workspaceId}`);
+
+  // They already have an account, so Supabase's invite email doesn't apply:
+  // tell them by email that they were added. The membership stands even if
+  // the email fails, so the result message says which happened.
+  const emailed = await sendWorkspaceAddedEmail(supabase, workspaceId, email);
+  return emailed
+    ? { success: `${email} was added and notified by email.` }
+    : { success: `${email} was added, but the notification email couldn't be sent.` };
+}
+
+async function sendWorkspaceAddedEmail(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  workspaceId: string,
+  email: string
+): Promise<boolean> {
+  try {
+    const [{ data: workspace }, { data: auth }] = await Promise.all([
+      supabase.from("workspaces").select("name").eq("id", workspaceId).single(),
+      supabase.auth.getUser(),
+    ]);
+    const inviterName =
+      (auth.user?.user_metadata?.full_name as string | undefined) ?? auth.user?.email ?? null;
+    const payload = {
+      workspaceName: workspace?.name ?? "a workspace",
+      inviterName,
+      url: `${process.env.NEXT_PUBLIC_SITE_URL || "https://appaso.io"}/dashboard`,
+    };
+    const { error } = await getResendClient().emails.send({
+      from: "AppASO <hello@appaso.io>",
+      to: email,
+      ...(auth.user?.email ? { replyTo: auth.user.email } : {}),
+      subject: workspaceAddedSubject(payload),
+      html: renderWorkspaceAddedHtml(payload),
+      text: renderWorkspaceAddedText(payload),
+    });
+    if (error) console.error("[workspace] added-member email failed:", error);
+    return !error;
+  } catch (err) {
+    console.error("[workspace] added-member email failed:", err);
+    return false;
+  }
 }
 
 export async function removeMemberAction(
