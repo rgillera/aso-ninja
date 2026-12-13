@@ -19,4 +19,9 @@ export function contactExportBatchCount(total: number): number {
   return 1 + Math.ceil((total - CONTACT_EXPORT_FIRST_BATCH_SIZE) / CONTACT_EXPORT_BATCH_SIZE);
 }
 
-export type ContactExportBatch = { batch: number; row_count: number; exported_at: string };
+// "all": every app with an email. "small": apps with SMALL_APP_MAX_INSTALLS or
+// fewer, leaving out developers who also have a 1M+ app.
+export type ContactExportSegment = "all" | "small";
+export const SMALL_APP_MAX_INSTALLS = 999_999;
+
+export type ContactExportBatch = { segment: ContactExportSegment; batch: number; row_count: number; exported_at: string };

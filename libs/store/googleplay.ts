@@ -82,7 +82,7 @@ async function fetchAndroidStoreDataImpl(bundleId: string, country: string): Pro
     lastUpdatedAt: typeof r.updated === "number" ? r.updated : undefined,
     price: typeof r.price === "number" ? r.price : undefined,
     releasedAt: parsePlayDate(typeof r.released === "string" ? r.released : null, playLang(country)),
-    installs: typeof r.maxInstalls === "number" ? r.maxInstalls : typeof r.minInstalls === "number" ? r.minInstalls : undefined,
+    installs: playInstalls(r) ?? undefined,
     offersIAP: typeof r.offersIAP === "boolean" ? r.offersIAP : undefined,
   };
 }
@@ -288,7 +288,13 @@ async function fetchAndroidPrivacyPolicyUrlImpl(bundleId: string, country: strin
   }
 }
 
-// Developer contact fields from Play's app() detail response. Play requires a
+// Installs from an app() response: the exact count when Play gives one, else
+// the bottom of the public range ("500,000+").
+export function playInstalls(r: { maxInstalls?: unknown; minInstalls?: unknown }): number | null {
+  return typeof r.maxInstalls === "number" ? r.maxInstalls : typeof r.minInstalls === "number" ? r.minInstalls : null;
+}
+
+// Developer contact fields and installs from Play's app() detail response. Play requires a
 // contact email on every listing, so `email` is usually present. Uncached: the
 // backfill cron fetches each app once and stores the result.
 // Returns null on a fetch failure (vs. an object with null fields when the
@@ -296,14 +302,14 @@ async function fetchAndroidPrivacyPolicyUrlImpl(bundleId: string, country: strin
 export async function fetchAndroidDeveloperContact(
   bundleId: string,
   country: string
-): Promise<{ email: string | null; website: string | null; privacyPolicy: string | null } | null> {
+): Promise<{ email: string | null; website: string | null; privacyPolicy: string | null; installs: number | null } | null> {
   try {
     const gplay = await import("google-play-scraper");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const api: any = gplay.default ?? gplay;
     const r = await api.app({ appId: bundleId, country: country.toLowerCase(), lang: playLang(country) });
     const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-    return { email: str(r.developerEmail), website: str(r.developerWebsite), privacyPolicy: str(r.privacyPolicy) };
+    return { email: str(r.developerEmail), website: str(r.developerWebsite), privacyPolicy: str(r.privacyPolicy), installs: playInstalls(r) };
   } catch {
     return null;
   }

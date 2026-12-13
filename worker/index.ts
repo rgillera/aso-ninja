@@ -155,8 +155,8 @@ async function enqueueMetadata() {
   })));
 }
 
-// Every chart combo once a day, and up to CONTACTS_PER_DAY pending Android
-// contacts. Idempotent like the rank enqueue: duplicates for today are ignored.
+// Every chart combo once a day, and up to CONTACTS_PER_DAY Android apps whose
+// contact or install count hasn't been fetched (both come from one call). Idempotent like the rank enqueue: duplicates for today are ignored.
 async function enqueueMarket() {
   // Every combo once a day. Topped up (duplicates ignored) whenever today has
   // fewer than the full list, so combos added in a deploy start the same day.
@@ -182,8 +182,9 @@ async function enqueueMarket() {
       .from("market_apps")
       .select("id, store_id, last_country")
       .eq("store", "android")
-      .is("contact_fetched_at", null)
-      .order("last_seen_at", { ascending: false })
+      .is("installs_checked_at", null)
+      // Fewest ratings first: small apps are the ones the contact list is for.
+      .order("rating_count", { ascending: true })
       .order("id")
       .range(from, Math.min(from + 1_000, room) - 1);
     if (error) throw new Error(error.message);
@@ -328,8 +329,8 @@ async function runJob(job: Job): Promise<{ outcome: Outcome; error?: string }> {
 
   // market_contact. The chart crawl may have fetched it since this job was
   // queued (new apps get theirs right away): don't ask Play twice.
-  const { data: current } = await supabase.from("market_apps").select("contact_fetched_at").eq("id", job.term).maybeSingle();
-  if (current?.contact_fetched_at) return { outcome: "ok" };
+  const { data: current } = await supabase.from("market_apps").select("installs_checked_at").eq("id", job.term).maybeSingle();
+  if (current?.installs_checked_at) return { outcome: "ok" };
   const result = await fetchAndSaveContact(supabase, { id: job.term, store_id: job.payload?.store_id, last_country: job.payload?.last_country ?? null });
   if (result.status === "missing") {
     contactMisses++;

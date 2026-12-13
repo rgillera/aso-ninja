@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { EnvelopeIcon, ArrowDownTrayIcon, CheckCircleIcon } from "@heroicons/react/24/outline";
-import { contactExportBatchCount, contactExportBatchRange, type ContactExportBatch } from "./contactExportBatches";
+import { contactExportBatchCount, contactExportBatchRange, type ContactExportBatch, type ContactExportSegment } from "./contactExportBatches";
 
 type Props = {
   totalApps: number;
   fetchedApps: number;
   withEmail: number;
+  installsChecked: number;
+  smallApps: number;
   exports: ContactExportBatch[];
 };
 
@@ -24,14 +26,14 @@ function shortNumber(n: number): string {
   return n % 1000 === 0 ? `${n / 1000}k` : n.toLocaleString();
 }
 
-function BatchList({ withEmail, exports }: { withEmail: number; exports: ContactExportBatch[] }) {
+function BatchList({ segment, total, exports }: { segment: ContactExportSegment; total: number; exports: ContactExportBatch[] }) {
   // Recorded server-side by the export route; mirrored here on click so the
   // status updates without a reload.
-  const [log, setLog] = useState(() => new Map(exports.map((e) => [e.batch, e])));
-  const batchCount = contactExportBatchCount(withEmail);
+  const [log, setLog] = useState(() => new Map(exports.filter((e) => e.segment === segment).map((e) => [e.batch, e])));
+  const batchCount = contactExportBatchCount(total);
 
   if (batchCount === 0) {
-    return <p className="text-sm text-gray-500">No contacts with an email yet.</p>;
+    return <p className="text-sm text-gray-500">No contacts here yet.</p>;
   }
 
   return (
@@ -40,7 +42,7 @@ function BatchList({ withEmail, exports }: { withEmail: number; exports: Contact
         const batch = i + 1;
         const range = contactExportBatchRange(batch);
         const start = range.start + 1;
-        const rows = Math.min(range.size, withEmail - range.start);
+        const rows = Math.min(range.size, total - range.start);
         const end = start + rows - 1;
         const done = log.get(batch);
         const grown = done && rows > done.row_count;
@@ -62,9 +64,9 @@ function BatchList({ withEmail, exports }: { withEmail: number; exports: Contact
               )}
             </div>
             <a
-              href={`/admin/contacts/export?batch=${batch}`}
+              href={`/admin/contacts/export?segment=${segment}&batch=${batch}`}
               onClick={() =>
-                setLog((m) => new Map(m).set(batch, { batch, row_count: rows, exported_at: new Date().toISOString() }))
+                setLog((m) => new Map(m).set(batch, { segment, batch, row_count: rows, exported_at: new Date().toISOString() }))
               }
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 done && !grown
@@ -82,8 +84,8 @@ function BatchList({ withEmail, exports }: { withEmail: number; exports: Contact
   );
 }
 
-export default function AdminContactsPage({ totalApps, fetchedApps, withEmail, exports }: Props) {
-  const pct = totalApps > 0 ? Math.round((fetchedApps / totalApps) * 100) : 0;
+export default function AdminContactsPage({ totalApps, fetchedApps, withEmail, installsChecked, smallApps, exports }: Props) {
+  const pct = (n: number) => (totalApps > 0 ? Math.round((n / totalApps) * 100) : 0);
 
   return (
     <div className="p-6">
@@ -98,18 +100,27 @@ export default function AdminContactsPage({ totalApps, fetchedApps, withEmail, e
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 mb-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-5">
           <Stat label="Android apps in catalog" value={totalApps.toLocaleString()} />
-          <Stat label="Contacts fetched" value={`${fetchedApps.toLocaleString()} (${pct}%)`} />
+          <Stat label="Contacts fetched" value={`${fetchedApps.toLocaleString()} (${pct(fetchedApps)}%)`} />
           <Stat label="Apps with an email" value={withEmail.toLocaleString()} />
+          <Stat label="Install counts checked" value={`${installsChecked.toLocaleString()} (${pct(installsChecked)}%)`} />
+        </div>
+
+        <div className="mb-5 rounded-2xl bg-[#141417] light:bg-white p-5 shadow-lg shadow-black/20">
+          <h2 className="text-sm font-semibold text-white light:text-gray-900">Small apps: under 1M installs</h2>
+          <p className="mt-1 mb-3 text-xs text-gray-500">
+            Name, Email and Installs. Developers who also have an app with 1M+ installs are left out of the file, so it can have fewer rows than shown here. The list grows as install counts are checked.
+          </p>
+          <BatchList segment="small" total={smallApps} exports={exports} />
         </div>
 
         <div className="rounded-2xl bg-[#141417] light:bg-white p-5 shadow-lg shadow-black/20">
-          <h2 className="text-sm font-semibold text-white light:text-gray-900">Export in batches of 10k</h2>
+          <h2 className="text-sm font-semibold text-white light:text-gray-900">All apps</h2>
           <p className="mt-1 mb-3 text-xs text-gray-500">
             One row per app with Name and Email. The first batch is 5k, the rest are 10k each. New contacts go into later batches, so a downloaded batch keeps the same apps.
           </p>
-          <BatchList withEmail={withEmail} exports={exports} />
+          <BatchList segment="all" total={withEmail} exports={exports} />
         </div>
       </div>
     </div>

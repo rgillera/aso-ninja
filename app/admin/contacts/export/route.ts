@@ -1,7 +1,7 @@
 import { createRealUserClient } from "@/libs/supabase/server";
 import { createAdminClient } from "@/libs/supabase/admin";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
-import { contactExportBatchRange } from "@/features/admin/contactExportBatches";
+import { contactExportBatchRange, SMALL_APP_MAX_INSTALLS, type ContactExportSegment } from "@/features/admin/contactExportBatches";
 
 // CSV export of Android developer contacts (market_app_contacts, filled by
 // /api/cron/backfill-market-contacts) in batches: the first 5k apps, then 10k each. Route handlers don't run under
@@ -22,7 +22,7 @@ function toCsv(header: string[], rows: unknown[][]): string {
 // Batch N covers the range from contactExportBatchRange, one row per app, in
 // fetched_at order so new contacts land in later batches and a downloaded
 // batch keeps its rows. Logged in contact_export_batches for the page's status.
-async function exportBatch(batch: number) {
+async function exportAllBatch(batch: number) {
   const admin = createAdminClient();
   const { start, size } = contactExportBatchRange(batch);
   const end = start + size - 1;
@@ -43,18 +43,52 @@ async function exportBatch(batch: number) {
   }
   if (rows.length === 0) return new Response("Batch is empty", { status: 404 });
 
-  const { error: logError } = await admin
-    .from("contact_export_batches")
-    .upsert({ batch, row_count: rows.length, exported_at: new Date().toISOString() }, { onConflict: "batch" });
-  if (logError) return new Response(logError.message, { status: 500 });
+  const logError = await logExport("all", batch, rows.length);
+  if (logError) return new Response(logError, { status: 500 });
 
   const csv = toCsv(["Name", "Email"], rows.map((r) => [r.market_apps.name, r.email]));
-  const from = start + 1;
-  const to = start + rows.length;
+  return csvResponse(csv, `android-developer-contacts-${start + 1}-${start + rows.length}.csv`);
+}
+
+// Same batches over apps with SMALL_APP_MAX_INSTALLS or fewer, in the order
+// their installs were checked. Developers who also have a 1M+ app are dropped
+// after paging, so the file can have fewer rows than the batch's range; the
+// log keeps the count before that, which is what the page compares against.
+async function exportSmallBatch(batch: number) {
+  const admin = createAdminClient();
+  const { start, size } = contactExportBatchRange(batch);
+
+  const rows: { name: string; email: string; installs: number; big_developer: boolean }[] = [];
+  while (rows.length < size) {
+    const limit = Math.min(1000, size - rows.length);
+    const { data, error } = await admin.rpc("small_app_contacts", {
+      p_max_installs: SMALL_APP_MAX_INSTALLS, p_offset: start + rows.length, p_limit: limit,
+    });
+    if (error) return new Response(error.message, { status: 500 });
+    rows.push(...((data ?? []) as typeof rows));
+    if (!data || data.length < limit) break;
+  }
+  if (rows.length === 0) return new Response("Batch is empty", { status: 404 });
+
+  const logError = await logExport("small", batch, rows.length);
+  if (logError) return new Response(logError, { status: 500 });
+
+  const csv = toCsv(["Name", "Email", "Installs"], rows.filter((r) => !r.big_developer).map((r) => [r.name, r.email, r.installs]));
+  return csvResponse(csv, `android-developer-contacts-under-1m-${start + 1}-${start + rows.length}.csv`);
+}
+
+async function logExport(segment: ContactExportSegment, batch: number, rowCount: number): Promise<string | null> {
+  const { error } = await createAdminClient()
+    .from("contact_export_batches")
+    .upsert({ segment, batch, row_count: rowCount, exported_at: new Date().toISOString() }, { onConflict: "segment,batch" });
+  return error?.message ?? null;
+}
+
+function csvResponse(csv: string, filename: string) {
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="android-developer-contacts-${from}-${to}.csv"`,
+      "Content-Disposition": `attachment; filename="${filename}"`,
       "Cache-Control": "no-store",
     },
   });
@@ -67,7 +101,8 @@ export async function GET(req: Request) {
     return new Response("Not found", { status: 404 });
   }
 
-  const batch = Number(new URL(req.url).searchParams.get("batch"));
+  const params = new URL(req.url).searchParams;
+  const batch = Number(params.get("batch"));
   if (!Number.isInteger(batch) || batch < 1) return new Response("Bad batch", { status: 400 });
-  return exportBatch(batch);
+  return params.get("segment") === "small" ? exportSmallBatch(batch) : exportAllBatch(batch);
 }

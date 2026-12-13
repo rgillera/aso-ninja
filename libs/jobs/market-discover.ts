@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ensureHttps, formatPrice } from "@/libs/store/googleplay";
+import { ensureHttps, formatPrice, playInstalls } from "@/libs/store/googleplay";
 
 // Android catalog discovery, run by the store worker as market_discover jobs
 // (one per seed app). Play's top charts only reach ~200 apps per chart, so
@@ -114,6 +114,8 @@ export async function discoverFromSeed(supabase: Supabase, seed: DiscoverSeed): 
       last_country: seed.country.toUpperCase(),
       last_seen_at: now,
       contact_fetched_at: now,
+      installs: playInstalls(app),
+      installs_checked_at: now,
     }, { onConflict: "store,store_id", ignoreDuplicates: true }).select("id");
     if (error) return { status: "failed", error: `db: ${error.message}` };
     const row = inserted?.[0];
