@@ -4,7 +4,8 @@ import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
 import { contactExportBatchRange, SMALL_APP_MAX_INSTALLS, type ContactExportSegment } from "@/features/admin/contactExportBatches";
 
 // CSV export of Android developer contacts (market_app_contacts, filled by
-// /api/cron/backfill-market-contacts) in batches: the first 5k apps, then 10k each. Route handlers don't run under
+// /api/cron/backfill-market-contacts) in batches (sizes in
+// contactExportBatches.ts). Route handlers don't run under
 // app/admin/layout.tsx, so the super-admin check has to happen here too.
 
 // Quote every cell, and neutralize leading =+-@ so a spreadsheet app
@@ -24,7 +25,7 @@ function toCsv(header: string[], rows: unknown[][]): string {
 // batch keeps its rows. Logged in contact_export_batches for the page's status.
 async function exportAllBatch(batch: number) {
   const admin = createAdminClient();
-  const { start, size } = contactExportBatchRange(batch);
+  const { start, size } = contactExportBatchRange("all", batch);
   const end = start + size - 1;
 
   // PostgREST caps each response at 1000 rows, so page through the batch.
@@ -50,13 +51,13 @@ async function exportAllBatch(batch: number) {
   return csvResponse(csv, `android-developer-contacts-${start + 1}-${start + rows.length}.csv`);
 }
 
-// Same batches over apps with SMALL_APP_MAX_INSTALLS or fewer, in the order
+// Batches over apps with SMALL_APP_MAX_INSTALLS or fewer, in the order
 // their installs were checked. Developers who also have a 1M+ app are dropped
 // after paging, so the file can have fewer rows than the batch's range; the
 // log keeps the count before that, which is what the page compares against.
 async function exportSmallBatch(batch: number) {
   const admin = createAdminClient();
-  const { start, size } = contactExportBatchRange(batch);
+  const { start, size } = contactExportBatchRange("small", batch);
 
   const rows: { name: string; email: string; installs: number; big_developer: boolean }[] = [];
   while (rows.length < size) {

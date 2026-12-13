@@ -30,7 +30,7 @@ function BatchList({ segment, total, exports }: { segment: ContactExportSegment;
   // Recorded server-side by the export route; mirrored here on click so the
   // status updates without a reload.
   const [log, setLog] = useState(() => new Map(exports.filter((e) => e.segment === segment).map((e) => [e.batch, e])));
-  const batchCount = contactExportBatchCount(total);
+  const batchCount = contactExportBatchCount(segment, total);
 
   if (batchCount === 0) {
     return <p className="text-sm text-gray-500">No contacts here yet.</p>;
@@ -40,7 +40,7 @@ function BatchList({ segment, total, exports }: { segment: ContactExportSegment;
     <ul className="divide-y divide-white/[0.06] light:divide-black/[0.06]">
       {Array.from({ length: batchCount }, (_, i) => {
         const batch = i + 1;
-        const range = contactExportBatchRange(batch);
+        const range = contactExportBatchRange(segment, batch);
         const start = range.start + 1;
         const rows = Math.min(range.size, total - range.start);
         const end = start + rows - 1;
@@ -110,7 +110,7 @@ export default function AdminContactsPage({ totalApps, fetchedApps, withEmail, i
         <div className="mb-5 rounded-2xl bg-[#141417] light:bg-white p-5 shadow-lg shadow-black/20">
           <h2 className="text-sm font-semibold text-white light:text-gray-900">Small apps: under 1M installs</h2>
           <p className="mt-1 mb-3 text-xs text-gray-500">
-            Name, Email and Installs. Developers who also have an app with 1M+ installs are left out of the file, so it can have fewer rows than shown here. The list grows as install counts are checked.
+            Name, Email and Installs, 10k apps per batch. Developers who also have an app with 1M+ installs are left out of the file, so it can have fewer rows than shown here. The list grows as install counts are checked.
           </p>
           <BatchList segment="small" total={smallApps} exports={exports} />
         </div>
