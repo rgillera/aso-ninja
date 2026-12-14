@@ -17,6 +17,12 @@ export type AdminOutreachRow = OutreachProgress & {
   appName: string | null;
   trialEndedAt: string;
   lastActiveAt: string | null;
+  // For the details pane's activity numbers.
+  createdAt: string;
+  activeSeconds: number;
+  visitCount: number;
+  activeDays: number;
+  subscriptionPageViews: number;
 };
 
 export type OutreachStatus = "to_email" | "waiting" | "followup_due" | "followed_up" | "replied";

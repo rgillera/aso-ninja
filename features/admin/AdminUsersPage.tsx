@@ -17,6 +17,7 @@ import {
 import type { AdminUserRow } from "@/features/admin/types";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
 import { startImpersonationAction } from "@/features/admin/actions";
+import { AdminUserPane } from "@/features/admin/AdminUserPane";
 import { formatDuration, planBadgeClass, proTrialTitle } from "@/features/admin/format";
 
 type Props = {
@@ -116,6 +117,9 @@ export default function AdminUsersPage({ users }: Props) {
   const [viewingAsId, setViewingAsId] = useState<string | null>(null);
   const [viewAsError, setViewAsError] = useState<string | null>(null);
   const [, startViewAs] = useTransition();
+  // The user open in the split view's details pane.
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const detailsUser = detailsId ? users.find((u) => u.id === detailsId) : undefined;
 
   function handleViewAs(u: AdminUserRow) {
     setViewAsError(null);
@@ -174,7 +178,9 @@ export default function AdminUsersPage({ users }: Props) {
   const pageUsers = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   return (
-    <div className="p-6">
+    // Split view: the table and the details pane scroll on their own.
+    <div className="relative flex h-full min-h-0">
+    <div className="min-w-0 flex-1 overflow-y-auto p-6">
       <div className="mx-auto max-w-6xl">
         <div className="flex items-center gap-3 mb-6">
           <div className="flex size-9 items-center justify-center rounded-xl bg-white/[0.06] light:bg-black/[0.05]">
@@ -244,7 +250,14 @@ export default function AdminUsersPage({ users }: Props) {
               <tbody className="divide-y divide-white/[0.07] light:divide-black/[0.08]">
                 {pageUsers.map((u) => {
                   return (
-                    <tr key={u.id} className="hover:bg-white/[0.03] light:hover:bg-black/[0.02] transition-colors">
+                    <tr
+                      key={u.id}
+                      onClick={() => {
+                        // Selecting text in a row (to copy an email) isn't a click on it.
+                        if (!window.getSelection()?.toString()) setDetailsId(u.id);
+                      }}
+                      className={`cursor-pointer transition-colors ${detailsId === u.id ? "bg-indigo-500/10" : "hover:bg-white/[0.03] light:hover:bg-black/[0.02]"}`}
+                    >
                       <td className="px-5 py-3.5 text-white light:text-gray-900 truncate max-w-xs">{u.email}</td>
                       <td className="px-5 py-3.5">
                         <span
@@ -262,19 +275,26 @@ export default function AdminUsersPage({ users }: Props) {
                       <td className="px-5 py-3.5 text-gray-400 light:text-gray-600 whitespace-nowrap">{formatDate(u.createdAt)}</td>
                       <td className="px-5 py-3.5 text-gray-400 light:text-gray-600 whitespace-nowrap">{formatDateTime(u.lastActiveAt)}</td>
                       <td className="px-5 py-3.5 text-right">
-                        {!u.isSuperAdmin && (
-                          <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1">
                           <button
-                            onClick={() => handleViewAs(u)}
-                            disabled={viewingAsId !== null}
-                            title="View as this user (view only)"
-                            aria-label={`View as ${u.email}`}
-                            className="p-1.5 rounded text-gray-500 hover:text-amber-400 light:hover:text-amber-600 hover:bg-amber-500/10 disabled:opacity-40 transition-colors"
+                            onClick={(e) => { e.stopPropagation(); setDetailsId(u.id); }}
+                            aria-label={`Details for ${u.email}`}
+                            className="rounded-md px-2 py-1 text-xs font-medium text-indigo-400 light:text-indigo-600 hover:bg-indigo-500/10 transition-colors"
                           >
-                            <EyeIcon className={`size-4 ${viewingAsId === u.id ? "animate-pulse text-amber-400" : ""}`} />
+                            Details
                           </button>
-                          </div>
-                        )}
+                          {!u.isSuperAdmin && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handleViewAs(u); }}
+                              disabled={viewingAsId !== null}
+                              title="View as this user (view only)"
+                              aria-label={`View as ${u.email}`}
+                              className="p-1.5 rounded text-gray-500 hover:text-amber-400 light:hover:text-amber-600 hover:bg-amber-500/10 disabled:opacity-40 transition-colors"
+                            >
+                              <EyeIcon className={`size-4 ${viewingAsId === u.id ? "animate-pulse text-amber-400" : ""}`} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -311,6 +331,15 @@ export default function AdminUsersPage({ users }: Props) {
           )}
         </div>
       </div>
+    </div>
+    {detailsUser && (
+      <AdminUserPane
+        user={detailsUser}
+        onClose={() => setDetailsId(null)}
+        onViewAs={() => handleViewAs(detailsUser)}
+        viewAsDisabled={viewingAsId !== null}
+      />
+    )}
     </div>
   );
 }

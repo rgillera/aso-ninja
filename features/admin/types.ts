@@ -23,6 +23,14 @@ export type AdminUserRow = {
   proTrialEndsAt: string | null;
 };
 
+// What the details pane (AdminUserPane) shows before it loads anything; the
+// Users and Audit Outreach pages both already have these.
+export type AdminPaneUser = Pick<
+  AdminUserRow,
+  | "id" | "email" | "createdAt" | "lastActiveAt" | "activeSeconds" | "visitCount" | "activeDays"
+  | "subscriptionPageViews" | "isSuperAdmin" | "planSlug" | "planName" | "proTrialEndsAt"
+>;
+
 export type AdminCancellationRow = {
   id: string;
   userId: string;

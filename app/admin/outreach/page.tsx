@@ -5,6 +5,15 @@ import { titleBrand } from "@/libs/admin/quick-audit";
 import AdminOutreachPage from "@/features/admin/AdminOutreachPage";
 import type { AdminOutreachRow } from "@/features/admin/outreach";
 
+type ActivityRow = {
+  user_id: string;
+  active_seconds: number;
+  last_active_at: string | null;
+  subscription_page_views: number;
+  visit_count: number;
+  active_days: number;
+};
+
 type AppRow = { workspace_id: string; name: string; pinned_at: string | null; created_at: string };
 
 // Which of a user's apps the email names: last pinned, then oldest. Same order
@@ -26,7 +35,7 @@ function firstNameOf(fullName: unknown): string | null {
 
 async function listUsersById(admin: ReturnType<typeof createAdminClient>) {
   const perPage = 1000;
-  const byId = new Map<string, { email: string | null; firstName: string | null }>();
+  const byId = new Map<string, { email: string | null; firstName: string | null; createdAt: string }>();
   for (let page = 1; ; page++) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
     if (error) throw error;
@@ -34,6 +43,7 @@ async function listUsersById(admin: ReturnType<typeof createAdminClient>) {
       byId.set(u.id, {
         email: u.email ?? null,
         firstName: firstNameOf(u.user_metadata?.full_name),
+        createdAt: u.created_at,
       });
     }
     if (data.users.length < perPage) return byId;
@@ -67,8 +77,8 @@ async function loadOutreach(): Promise<{ rows: AdminOutreachRow[]; nowMs: number
     fetchAllRows<{ user_id: string; emailed_at: string | null; followed_up_at: string | null; replied_at: string | null }>((from, to) =>
       admin.from("free_audit_outreach").select("user_id, emailed_at, followed_up_at, replied_at").order("user_id").range(from, to)
     ),
-    fetchAllRows<{ user_id: string; last_active_at: string | null }>((from, to) =>
-      admin.from("user_activity").select("user_id, last_active_at").order("user_id").range(from, to)
+    fetchAllRows<ActivityRow>((from, to) =>
+      admin.from("user_activity").select("user_id, active_seconds, last_active_at, subscription_page_views, visit_count, active_days").order("user_id").range(from, to)
     ),
   ]);
   for (const { error } of [trials, owners, apps, outreach, activity]) if (error) throw error;
@@ -82,12 +92,13 @@ async function loadOutreach(): Promise<{ rows: AdminOutreachRow[]; nowMs: number
     if (!current || compareMainApp(app, current) < 0) mainAppByUser.set(owner, app);
   }
   const outreachByUser = new Map(outreach.data.map((o) => [o.user_id, o]));
-  const lastActiveByUser = new Map(activity.data.map((a) => [a.user_id, a.last_active_at]));
+  const activityByUser = new Map(activity.data.map((a) => [a.user_id, a]));
 
   const rows = trials.data.flatMap((t): AdminOutreachRow[] => {
     const user = users.get(t.user_id);
     if (!user?.email || isSuperAdminEmail(user.email)) return [];
     const app = mainAppByUser.get(t.user_id);
+    const usage = activityByUser.get(t.user_id);
     const sent = outreachByUser.get(t.user_id);
     return [{
       userId: t.user_id,
@@ -95,7 +106,12 @@ async function loadOutreach(): Promise<{ rows: AdminOutreachRow[]; nowMs: number
       firstName: user.firstName,
       appName: app ? titleBrand(app.name) || null : null,
       trialEndedAt: t.pro_trial_ends_at,
-      lastActiveAt: lastActiveByUser.get(t.user_id) ?? null,
+      lastActiveAt: usage?.last_active_at ?? null,
+      createdAt: user.createdAt,
+      activeSeconds: usage?.active_seconds ?? 0,
+      visitCount: usage?.visit_count ?? 0,
+      activeDays: usage?.active_days ?? 0,
+      subscriptionPageViews: usage?.subscription_page_views ?? 0,
       emailedAt: sent?.emailed_at ?? null,
       followedUpAt: sent?.followed_up_at ?? null,
       repliedAt: sent?.replied_at ?? null,

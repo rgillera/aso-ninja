@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, MagnifyingGlassIcon, PaperAirplaneIcon } from "@heroicons/react/24/outline";
 import { markOutreachAction } from "@/features/admin/actions";
+import { AdminUserPane } from "@/features/admin/AdminUserPane";
 import { freeAuditEmailBody, freeAuditEmailSubject, freeAuditFollowupBody } from "@/features/admin/freeAuditEmail";
 import {
   FOLLOWUP_AFTER_DAYS,
@@ -62,6 +63,10 @@ export default function AdminOutreachPage({ initialRows, nowMs }: { initialRows:
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The user open in the details pane. Looked up in every row, so the pane
+  // stays open when marking a step moves them to another tab.
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const detailsRow = detailsId ? rows.find((r) => r.userId === detailsId) : undefined;
 
   const counts = useMemo(() => {
     const c: Record<OutreachStatus, number> = { to_email: 0, waiting: 0, followup_due: 0, followed_up: 0, replied: 0 };
@@ -116,7 +121,9 @@ export default function AdminOutreachPage({ initialRows, nowMs }: { initialRows:
   const buttonBase = "whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-40";
 
   return (
-    <div className="p-6">
+    // Split view: the table and the details pane scroll on their own.
+    <div className="relative flex h-full min-h-0">
+    <div className="min-w-0 flex-1 overflow-y-auto p-6">
       <div className="mx-auto max-w-6xl">
         <div className="flex items-center gap-3 mb-6">
           <div className="flex size-9 items-center justify-center rounded-xl bg-white/[0.06] light:bg-black/[0.05]">
@@ -181,7 +188,14 @@ export default function AdminOutreachPage({ initialRows, nowMs }: { initialRows:
                   const undoStep = lastOutreachStep(r);
                   const saving = savingId === r.userId;
                   return (
-                    <tr key={r.userId} className="hover:bg-white/[0.03] light:hover:bg-black/[0.02] transition-colors">
+                    <tr
+                      key={r.userId}
+                      onClick={() => {
+                        // Selecting text in a row isn't a click on it.
+                        if (!window.getSelection()?.toString()) setDetailsId(r.userId);
+                      }}
+                      className={`cursor-pointer transition-colors ${detailsId === r.userId ? "bg-indigo-500/10" : "hover:bg-white/[0.03] light:hover:bg-black/[0.02]"}`}
+                    >
                       <td className="px-5 py-3.5 max-w-xs">
                         <div className="truncate text-white light:text-gray-900">{r.email}</div>
                         {r.firstName && <div className="truncate text-xs text-gray-500">{r.firstName}</div>}
@@ -194,7 +208,15 @@ export default function AdminOutreachPage({ initialRows, nowMs }: { initialRows:
                         {undoStep && <div className="mt-1 text-[11px] text-gray-500">{progressText(r)}</div>}
                       </td>
                       <td className="px-5 py-3.5">
-                        <div className="flex items-center justify-end gap-1">
+                        {/* Copying or marking shouldn't also open the row. */}
+                        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={() => setDetailsId(r.userId)}
+                            aria-label={`Details for ${r.email}`}
+                            className={`${buttonBase} text-indigo-400 light:text-indigo-600 hover:bg-indigo-500/10`}
+                          >
+                            Details
+                          </button>
                           {ACTIONS[status].copy.map((part) => {
                             const copied = copiedKey === `${r.userId}:${part}`;
                             return (
@@ -260,6 +282,15 @@ export default function AdminOutreachPage({ initialRows, nowMs }: { initialRows:
           )}
         </div>
       </div>
+    </div>
+    {detailsRow && (
+      <AdminUserPane
+        // Everyone on this page is on Free with an ended trial.
+        user={{ ...detailsRow, id: detailsRow.userId, isSuperAdmin: false, planSlug: "free", planName: "Free", proTrialEndsAt: null }}
+        outreach={detailsRow}
+        onClose={() => setDetailsId(null)}
+      />
+    )}
     </div>
   );
 }
