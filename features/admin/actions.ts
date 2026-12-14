@@ -464,15 +464,11 @@ export type AdminUserApp = {
   iconUrl: string | null;
   frozen: boolean;
   createdAt: string;
-  competitors: string[];
-  // Best rank first; unranked (or not checked yet) last.
-  keywords: { id: string; term: string; rank: number | null; volume: number | null; difficulty: number | null }[];
 };
 
 export type AdminUserDetails = { apps: AdminUserApp[] };
 
-// The Users page's details pane: the apps in every workspace this user owns,
-// with the keywords and competitors on each.
+// The Users page's details pane: the apps in every workspace this user owns.
 export async function getUserDetailsAction(userId: string): Promise<AdminUserDetails> {
   await requireSuperAdmin();
   const admin = createAdminClient();
@@ -490,44 +486,11 @@ export async function getUserDetailsAction(userId: string): Promise<AdminUserDet
     .in("workspace_id", workspaceIds)
     .order("created_at", { ascending: true });
   if (appsErr) throw appsErr;
-  if (!apps?.length) return { apps: [] };
-
-  const appIds = apps.map((a) => a.id);
-  type Link = { app_id: string; keyword_id: string; keywords: { term: string } };
-  type Metric = { app_id: string; keyword_id: string; rank: number | null; volume: number | null; diff: number | null };
-  const [links, metrics, competitors] = await Promise.all([
-    fetchAllRows<Link>((from, to) =>
-      admin.from("app_keywords").select("app_id, keyword_id, keywords!inner(term)")
-        .in("app_id", appIds).order("app_id").order("keyword_id").range(from, to).overrideTypes<Link[], { merge: false }>()
-    ),
-    fetchAllRows<Metric>((from, to) =>
-      admin.from("keyword_metrics").select("app_id, keyword_id, rank, volume, diff")
-        .in("app_id", appIds).order("app_id").order("keyword_id").range(from, to)
-    ),
-    fetchAllRows<{ app_id: string; name: string }>((from, to) =>
-      admin.from("app_competitors").select("app_id, name").in("app_id", appIds).order("id").range(from, to)
-    ),
-  ]);
-  for (const { error } of [links, metrics, competitors]) if (error) throw error;
-
-  const metricByKey = new Map(metrics.data.map((m) => [`${m.app_id}:${m.keyword_id}`, m]));
-  const keywordsByApp = new Map<string, AdminUserApp["keywords"]>();
-  for (const l of links.data) {
-    const m = metricByKey.get(`${l.app_id}:${l.keyword_id}`);
-    const list = keywordsByApp.get(l.app_id) ?? [];
-    list.push({ id: l.keyword_id, term: l.keywords.term, rank: m?.rank ?? null, volume: m?.volume ?? null, difficulty: m?.diff ?? null });
-    keywordsByApp.set(l.app_id, list);
-  }
-  for (const list of keywordsByApp.values()) {
-    list.sort((a, b) => (a.rank ?? Infinity) === (b.rank ?? Infinity) ? (b.volume ?? 0) - (a.volume ?? 0) : (a.rank ?? Infinity) - (b.rank ?? Infinity));
-  }
 
   return {
-    apps: apps.map((a) => ({
+    apps: (apps ?? []).map((a) => ({
       id: a.id, name: a.name, store: a.store, storeId: a.store_id, bundleId: a.bundle_id, country: a.country,
       iconUrl: a.icon_url, frozen: a.status === "frozen", createdAt: a.created_at,
-      competitors: competitors.data.filter((c) => c.app_id === a.id).map((c) => c.name),
-      keywords: keywordsByApp.get(a.id) ?? [],
     })),
   };
 }

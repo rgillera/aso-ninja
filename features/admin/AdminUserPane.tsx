@@ -10,10 +10,8 @@ import type { AdminUserRow } from "@/features/admin/types";
 import { storeUrl } from "@/features/market/compare/types";
 import { useResizablePane } from "@/features/admin/useResizablePane";
 
-// The right side of the Users split view: one user's activity, audit emails, apps and
-// keywords, so checking them doesn't take a "View as" trip to the dashboard.
-
-const KEYWORDS_SHOWN = 10;
+// The right side of the Users split view: one user's audit emails, activity and apps,
+// so checking them doesn't take a "View as" trip to the dashboard.
 
 function formatDate(iso: string | null): string {
   if (!iso) return "Never";
@@ -21,9 +19,6 @@ function formatDate(iso: string | null): string {
 }
 
 function AppCard({ app }: { app: AdminUserApp }) {
-  const [showAll, setShowAll] = useState(false);
-  const keywords = showAll ? app.keywords : app.keywords.slice(0, KEYWORDS_SHOWN);
-
   return (
     <section className="rounded-xl bg-[#141417] light:bg-white p-4">
       <div className="flex items-center gap-3">
@@ -52,48 +47,6 @@ function AppCard({ app }: { app: AdminUserApp }) {
           <ArrowTopRightOnSquareIcon className="size-4" />
         </a>
       </div>
-
-      {app.competitors.length > 0 && (
-        <p className="mt-3 text-xs text-gray-500">
-          Competitors: <span className="text-gray-300 light:text-gray-700">{app.competitors.join(", ")}</span>
-        </p>
-      )}
-
-      {app.keywords.length === 0 ? (
-        <p className="mt-3 text-xs text-gray-500">No keywords tracked.</p>
-      ) : (
-        <>
-          <table className="mt-3 w-full text-xs">
-            <thead>
-              <tr className="text-left text-gray-500">
-                <th className="py-1.5 font-medium">Keyword ({app.keywords.length.toLocaleString()})</th>
-                <th className="w-16 py-1.5 text-right font-medium">Rank</th>
-                <th className="w-16 py-1.5 text-right font-medium">Volume</th>
-                <th className="w-16 py-1.5 text-right font-medium">Difficulty</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.05] light:divide-black/[0.06] tabular-nums">
-              {keywords.map((k) => (
-                <tr key={k.id}>
-                  <td className="py-1.5 pr-2 break-words text-gray-300 light:text-gray-700">{k.term}</td>
-                  <td className="py-1.5 text-right text-gray-300 light:text-gray-700">{k.rank != null ? `#${k.rank}` : "–"}</td>
-                  <td className="py-1.5 text-right text-gray-500">{k.volume ?? "–"}</td>
-                  <td className="py-1.5 text-right text-gray-500">{k.difficulty ?? "–"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {app.keywords.length > KEYWORDS_SHOWN && (
-            <button
-              type="button"
-              onClick={() => setShowAll((v) => !v)}
-              className="mt-2 text-xs font-medium text-indigo-400 light:text-indigo-600 hover:underline"
-            >
-              {showAll ? "Show fewer" : `Show all ${app.keywords.length.toLocaleString()}`}
-            </button>
-          )}
-        </>
-      )}
     </section>
   );
 }
@@ -142,8 +95,8 @@ function UserDetails({ user, nowMs, onProgress }: { user: AdminUserRow; nowMs: n
           </button>
         </div>
       ) : !details ? (
-        <div className="space-y-3" role="status" aria-label="Loading apps and keywords">
-          {[0, 1].map((i) => <div key={i} className="h-32 animate-pulse rounded-xl bg-white/[0.04] light:bg-black/[0.04]" />)}
+        <div className="space-y-3" role="status" aria-label="Loading apps">
+          {[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/[0.04] light:bg-black/[0.04]" />)}
         </div>
       ) : details.apps.length === 0 ? (
         <p className="py-6 text-center text-sm text-gray-500">This user hasn&apos;t added an app.</p>

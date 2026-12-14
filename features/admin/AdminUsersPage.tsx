@@ -36,6 +36,7 @@ function auditStatus(u: AdminUserRow, nowMs: number): OutreachStatus | null {
 type SortKey =
   | "email"
   | "planName"
+  | "auditStatus"
   | "keywordCount"
   | "activeSeconds"
   | "visitCount"
@@ -48,6 +49,7 @@ type SortDirection = "asc" | "desc";
 const SORT_COLUMNS: { key: SortKey; label: string; align?: "right" }[] = [
   { key: "email", label: "Email" },
   { key: "planName", label: "Plan" },
+  { key: "auditStatus", label: "Audit status" },
   { key: "keywordCount", label: "Keywords", align: "right" },
   { key: "activeSeconds", label: "Time used", align: "right" },
   { key: "visitCount", label: "Visits", align: "right" },
@@ -95,12 +97,20 @@ function formatDateTime(iso: string | null): string {
 }
 
 
-function compareValues(a: AdminUserRow, b: AdminUserRow, key: SortKey): number {
+// In the order the emails go out; users they aren't for come last.
+function auditOrder(u: AdminUserRow, nowMs: number): number {
+  const status = auditStatus(u, nowMs);
+  return status ? OUTREACH_STATUSES.findIndex((s) => s.id === status) : OUTREACH_STATUSES.length;
+}
+
+function compareValues(a: AdminUserRow, b: AdminUserRow, key: SortKey, nowMs: number): number {
   switch (key) {
     case "email":
       return a.email.localeCompare(b.email);
     case "planName":
       return a.planName.localeCompare(b.planName);
+    case "auditStatus":
+      return auditOrder(a, nowMs) - auditOrder(b, nowMs);
     case "keywordCount":
       return a.keywordCount - b.keywordCount;
     case "activeSeconds":
@@ -189,8 +199,8 @@ export default function AdminUsersPage({ initialUsers, nowMs }: Props) {
 
   const sorted = useMemo(() => {
     const factor = sortDirection === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => compareValues(a, b, sortKey) * factor);
-  }, [filtered, sortKey, sortDirection]);
+    return [...filtered].sort((a, b) => compareValues(a, b, sortKey, nowMs) * factor);
+  }, [filtered, sortKey, sortDirection, nowMs]);
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
 
@@ -294,15 +304,7 @@ export default function AdminUsersPage({ initialUsers, nowMs }: Props) {
                       }}
                       className={`cursor-pointer transition-colors ${detailsId === u.id ? "bg-indigo-500/10" : "hover:bg-white/[0.03] light:hover:bg-black/[0.02]"}`}
                     >
-                      <td className="px-5 py-3.5 text-white light:text-gray-900 max-w-xs">
-                        <div className="truncate">{u.email}</div>
-                        {/* "To email" is left to the filter, or it'd be on most rows. */}
-                        {audit && audit.id !== "to_email" && (
-                          <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${audit.badge}`}>
-                            Audit: {audit.label}
-                          </span>
-                        )}
-                      </td>
+                      <td className="px-5 py-3.5 text-white light:text-gray-900 truncate max-w-xs">{u.email}</td>
                       <td className="px-5 py-3.5">
                         <span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${planBadgeClass(u)}`}
@@ -310,6 +312,13 @@ export default function AdminUsersPage({ initialUsers, nowMs }: Props) {
                         >
                           {u.planName}
                         </span>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        {audit ? (
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${audit.badge}`}>{audit.label}</span>
+                        ) : (
+                          <span className="text-gray-600 light:text-gray-400">–</span>
+                        )}
                       </td>
                       <td className="px-5 py-3.5 text-right text-gray-300 light:text-gray-700">{u.keywordCount.toLocaleString()}</td>
                       <td className="px-5 py-3.5 text-right text-gray-300 light:text-gray-700 whitespace-nowrap">{formatDuration(u.activeSeconds)}</td>
