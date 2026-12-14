@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { ArrowTopRightOnSquareIcon, EyeIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { getUserDetailsAction, type AdminUserApp, type AdminUserDetails } from "@/features/admin/actions";
+import { AuditEmails } from "@/features/admin/AuditEmails";
 import { formatDuration, planBadgeClass, proTrialTitle } from "@/features/admin/format";
 import type { OutreachProgress } from "@/features/admin/outreach";
-import type { AdminPaneUser } from "@/features/admin/types";
+import type { AdminUserRow } from "@/features/admin/types";
 import { storeUrl } from "@/features/market/compare/types";
 import { useResizablePane } from "@/features/admin/useResizablePane";
 
-// The right side of the Users and Audit Outreach split views: one user's activity, apps and
+// The right side of the Users split view: one user's activity, audit emails, apps and
 // keywords, so checking them doesn't take a "View as" trip to the dashboard.
 
 const KEYWORDS_SHOWN = 10;
@@ -98,7 +99,7 @@ function AppCard({ app }: { app: AdminUserApp }) {
 }
 
 // Mounted with key={user.id}, so each user starts from a clean loading state.
-function UserDetails({ user, outreach: liveOutreach }: { user: AdminPaneUser; outreach?: OutreachProgress }) {
+function UserDetails({ user, nowMs, onProgress }: { user: AdminUserRow; nowMs: number; onProgress: (p: OutreachProgress) => void }) {
   const [details, setDetails] = useState<AdminUserDetails | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -119,10 +120,11 @@ function UserDetails({ user, outreach: liveOutreach }: { user: AdminPaneUser; ou
     { label: "Days active", value: user.activeDays.toLocaleString() },
     { label: "Pricing views", value: user.subscriptionPageViews.toLocaleString() },
   ];
-  const outreach = liveOutreach ?? details?.outreach;
 
   return (
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+      {user.proTrialEnded && !user.isSuperAdmin && <AuditEmails key={user.id} user={user} nowMs={nowMs} onProgress={onProgress} />}
+
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-white/[0.07] light:bg-black/[0.08] @md:grid-cols-3">
         {stats.map((s) => (
           <div key={s.label} className="bg-[#141417] light:bg-white px-4 py-3">
@@ -131,14 +133,6 @@ function UserDetails({ user, outreach: liveOutreach }: { user: AdminPaneUser; ou
           </div>
         ))}
       </dl>
-
-      {outreach?.emailedAt && (
-        <p className="text-xs text-gray-500">
-          Free audit: emailed {formatDate(outreach.emailedAt)}
-          {outreach.followedUpAt && `, followed up ${formatDate(outreach.followedUpAt)}`}
-          {outreach.repliedAt && `, replied ${formatDate(outreach.repliedAt)}`}
-        </p>
-      )}
 
       {failed ? (
         <div role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-400 light:text-red-600">
@@ -160,15 +154,14 @@ function UserDetails({ user, outreach: liveOutreach }: { user: AdminPaneUser; ou
   );
 }
 
-export function AdminUserPane({ user, outreach, onClose, onViewAs, viewAsDisabled = false }: {
-  user: AdminPaneUser;
-  // From a page that already tracks it (Audit Outreach), so marking a step
-  // shows here right away. Otherwise it loads with the apps.
-  outreach?: OutreachProgress;
+export function AdminUserPane({ user, nowMs, onProgress, onClose, onViewAs, viewAsDisabled }: {
+  user: AdminUserRow;
+  nowMs: number;
+  // A free-audit email step was marked or undone.
+  onProgress: (progress: OutreachProgress) => void;
   onClose: () => void;
-  // Leave out to hide the View as button.
-  onViewAs?: () => void;
-  viewAsDisabled?: boolean;
+  onViewAs: () => void;
+  viewAsDisabled: boolean;
 }) {
   const { width, startResize } = useResizablePane("admin-users-pane");
   const iconButton = "shrink-0 rounded-lg p-1.5 text-gray-500 hover:bg-white/[0.06] light:hover:bg-black/[0.05] hover:text-gray-300 light:hover:text-gray-700 disabled:opacity-40 transition-colors";
@@ -198,7 +191,7 @@ export function AdminUserPane({ user, outreach, onClose, onViewAs, viewAsDisable
             {user.planName}
           </span>
           <div className="ml-auto flex shrink-0">
-            {onViewAs && !user.isSuperAdmin && (
+            {!user.isSuperAdmin && (
               <button type="button" onClick={onViewAs} disabled={viewAsDisabled} title="View as this user (view only)" aria-label={`View as ${user.email}`} className={iconButton}>
                 <EyeIcon className="size-4" />
               </button>
@@ -208,7 +201,7 @@ export function AdminUserPane({ user, outreach, onClose, onViewAs, viewAsDisable
             </button>
           </div>
         </div>
-        <UserDetails key={user.id} user={user} outreach={outreach} />
+        <UserDetails key={user.id} user={user} nowMs={nowMs} onProgress={onProgress} />
       </div>
     </aside>
   );

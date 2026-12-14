@@ -438,7 +438,7 @@ const OUTREACH_COLUMNS: Record<OutreachStep, "emailed_at" | "followed_up_at" | "
 };
 
 // Marks (or, with done = false, clears) one step of the free-audit emails sent
-// by hand from Super Admin → Audit Outreach.
+// by hand from a user's details pane on Super Admin → Users.
 export async function markOutreachAction(
   userId: string, step: OutreachStep, done: boolean,
 ): Promise<{ ok: true; progress: OutreachProgress } | { ok: false; error: string }> {
@@ -469,11 +469,7 @@ export type AdminUserApp = {
   keywords: { id: string; term: string; rank: number | null; volume: number | null; difficulty: number | null }[];
 };
 
-export type AdminUserDetails = {
-  apps: AdminUserApp[];
-  // Their free-audit emails (Super Admin → Audit Outreach); null if none.
-  outreach: OutreachProgress | null;
-};
+export type AdminUserDetails = { apps: AdminUserApp[] };
 
 // The Users page's details pane: the apps in every workspace this user owns,
 // with the keywords and competitors on each.
@@ -481,15 +477,12 @@ export async function getUserDetailsAction(userId: string): Promise<AdminUserDet
   await requireSuperAdmin();
   const admin = createAdminClient();
 
-  const [{ data: owned, error: ownedErr }, { data: sent }] = await Promise.all([
-    admin.from("workspace_members").select("workspace_id").eq("user_id", userId).eq("role", "owner"),
-    admin.from("free_audit_outreach").select("emailed_at, followed_up_at, replied_at").eq("user_id", userId).maybeSingle(),
-  ]);
+  const { data: owned, error: ownedErr } = await admin
+    .from("workspace_members").select("workspace_id").eq("user_id", userId).eq("role", "owner");
   if (ownedErr) throw ownedErr;
-  const outreach = sent ? { emailedAt: sent.emailed_at, followedUpAt: sent.followed_up_at, repliedAt: sent.replied_at } : null;
 
   const workspaceIds = (owned ?? []).map((w) => w.workspace_id);
-  if (!workspaceIds.length) return { apps: [], outreach };
+  if (!workspaceIds.length) return { apps: [] };
 
   const { data: apps, error: appsErr } = await admin
     .from("apps")
@@ -497,7 +490,7 @@ export async function getUserDetailsAction(userId: string): Promise<AdminUserDet
     .in("workspace_id", workspaceIds)
     .order("created_at", { ascending: true });
   if (appsErr) throw appsErr;
-  if (!apps?.length) return { apps: [], outreach };
+  if (!apps?.length) return { apps: [] };
 
   const appIds = apps.map((a) => a.id);
   type Link = { app_id: string; keyword_id: string; keywords: { term: string } };
@@ -530,7 +523,6 @@ export async function getUserDetailsAction(userId: string): Promise<AdminUserDet
   }
 
   return {
-    outreach,
     apps: apps.map((a) => ({
       id: a.id, name: a.name, store: a.store, storeId: a.store_id, bundleId: a.bundle_id, country: a.country,
       iconUrl: a.icon_url, frozen: a.status === "frozen", createdAt: a.created_at,

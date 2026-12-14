@@ -1,4 +1,5 @@
-// Shared by the Audit Outreach page and its server action.
+// How far the free-audit emails to a user have got. Shared by the admin Users
+// page, its details pane (AuditEmails) and the server action.
 
 export type OutreachStep = "emailed" | "followed_up" | "replied";
 
@@ -8,24 +9,15 @@ export type OutreachProgress = {
   repliedAt: string | null;
 };
 
-export type AdminOutreachRow = OutreachProgress & {
-  userId: string;
-  email: string;
-  // First word of the signup name; null when missing.
-  firstName: string | null;
-  // Brand part of their main app's name; null when they have no app.
-  appName: string | null;
-  trialEndedAt: string;
-  lastActiveAt: string | null;
-  // For the details pane's activity numbers.
-  createdAt: string;
-  activeSeconds: number;
-  visitCount: number;
-  activeDays: number;
-  subscriptionPageViews: number;
-};
-
 export type OutreachStatus = "to_email" | "waiting" | "followup_due" | "followed_up" | "replied";
+
+export const OUTREACH_STATUSES: { id: OutreachStatus; label: string; badge: string }[] = [
+  { id: "to_email", label: "To email", badge: "bg-white/[0.06] light:bg-black/[0.05] text-gray-400 light:text-gray-600" },
+  { id: "followup_due", label: "Follow-up due", badge: "bg-amber-500/10 text-amber-400 light:text-amber-700" },
+  { id: "waiting", label: "Waiting", badge: "bg-sky-500/10 text-sky-400 light:text-sky-700" },
+  { id: "followed_up", label: "Followed up", badge: "bg-indigo-500/10 text-indigo-400 light:text-indigo-700" },
+  { id: "replied", label: "Replied", badge: "bg-emerald-500/10 text-emerald-400 light:text-emerald-700" },
+];
 
 // No reply this long after the first email = follow-up due.
 export const FOLLOWUP_AFTER_DAYS = 4;

@@ -4,10 +4,22 @@ import type { AdminUserRow } from "@/features/admin/types";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
 import { fetchAllRows } from "@/libs/supabase/fetch-all";
 import { shortPlanName } from "@/features/admin/types";
+import { titleBrand } from "@/libs/admin/quick-audit";
+
+// First word of the signup name, capitalized: "joe" and "JOE" → "Joe". Mixed
+// case stays as typed ("McKenna"), and so do two capitals, which are usually
+// initials ("AJ").
+function firstNameOf(fullName: unknown): string | null {
+  const first = String(fullName ?? "").trim().split(/\s+/)[0];
+  if (!first) return null;
+  const allCaps = first.length > 2 && first === first.toUpperCase();
+  return (allCaps ? first.toLowerCase() : first).replace(allCaps ? /(^|[-.'’])\p{Ll}/gu : /^\p{Ll}/u, (c) => c.toUpperCase());
+}
 
 type AuthUserSummary = {
   id: string;
   email: string;
+  firstName: string | null;
   createdAt: string;
   lastSignInAt: string | null;
 };
@@ -27,6 +39,7 @@ async function listAllAuthUsers(admin: ReturnType<typeof createAdminClient>): Pr
       all.push({
         id: u.id,
         email: u.email ?? "(no email)",
+        firstName: firstNameOf(u.user_metadata?.full_name),
         createdAt: u.created_at,
         lastSignInAt: u.last_sign_in_at ?? null,
       });
@@ -48,7 +61,7 @@ async function listAllAuthUsers(admin: ReturnType<typeof createAdminClient>): Pr
 // so this can never silently truncate again as either table keeps growing.
 async function fetchAllWorkspaceIds(
   admin: ReturnType<typeof createAdminClient>,
-  table: "apps" | "keywords",
+  table: "keywords",
   workspaceIds: string[]
 ): Promise<string[]> {
   if (workspaceIds.length === 0) return [];
@@ -74,7 +87,16 @@ async function fetchAllWorkspaceIds(
   return all;
 }
 
-type PlanBadge = { slug: string; name: string; proTrialEndsAt: string | null };
+type AppRow = { workspace_id: string; name: string; pinned_at: string | null; created_at: string };
+
+// Which of a user's apps the free-audit email names: last pinned, then oldest.
+// Same order reconcile_app_limits uses to pick the apps that stay active.
+function compareMainApp(a: AppRow, b: AppRow): number {
+  const pinned = (r: AppRow) => (r.pinned_at ? new Date(r.pinned_at).getTime() : 0);
+  return pinned(b) - pinned(a) || new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+}
+
+type PlanBadge = { slug: string; name: string; proTrialEndsAt: string | null; proTrialEnded: boolean };
 
 // Each user's active/trialing plan for the badges. A signup Pro trial only
 // counts while they're still on free and it hasn't ended (mirrors
@@ -94,10 +116,14 @@ function activePlansByUser(
       slug: plan.slug,
       name: onTrial ? "Pro trial" : plan.name,
       proTrialEndsAt: onTrial ? s.pro_trial_ends_at : null,
+      proTrialEnded: plan.slug === "free" && !!s.pro_trial_ends_at && !onTrial,
     });
   }
   return byUser;
 }
+
+// Outside the component: it reads the clock (see activePlansByUser).
+const requestTime = () => Date.now();
 
 export default async function Page() {
   const admin = createAdminClient();
@@ -123,13 +149,21 @@ export default async function Page() {
   // which silently truncated at PostgREST's 1000-row cap once `keywords`
   // grew past it.
   const [
-    appWorkspaceIds,
+    { data: apps, error: appsErr },
     keywordWorkspaceIds,
     { data: subscriptions, error: subsErr },
     { data: plans, error: plansErr },
     { data: activity, error: activityErr },
+    { data: outreach, error: outreachErr },
   ] = await Promise.all([
-    fetchAllWorkspaceIds(admin, "apps", ownedWorkspaceIds),
+    fetchAllRows<AppRow>((from, to) =>
+      admin
+        .from("apps")
+        .select("workspace_id, name, pinned_at, created_at")
+        .in("workspace_id", ownedWorkspaceIds)
+        .order("id")
+        .range(from, to)
+    ),
     fetchAllWorkspaceIds(admin, "keywords", ownedWorkspaceIds),
     admin.from("subscriptions").select("user_id, plan_id, status, pro_trial_ends_at").in("status", ["active", "trialing"]),
     admin.from("plans").select("id, slug, name"),
@@ -146,16 +180,24 @@ export default async function Page() {
         .select("user_id, active_seconds, last_active_at, subscription_page_views, visit_count, active_days")
         .range(from, to)
     ),
+    fetchAllRows<{ user_id: string; emailed_at: string | null; followed_up_at: string | null; replied_at: string | null }>((from, to) =>
+      admin.from("free_audit_outreach").select("user_id, emailed_at, followed_up_at, replied_at").order("user_id").range(from, to)
+    ),
   ]);
+  if (appsErr) throw appsErr;
   if (subsErr) throw subsErr;
   if (plansErr) throw plansErr;
   if (activityErr) throw activityErr;
+  if (outreachErr) throw outreachErr;
 
+  const outreachByUser = new Map(outreach.map((o) => [o.user_id, o]));
   const activityByUser = new Map(activity.map((a) => [a.user_id, a]));
 
-  const appCountByWorkspace = new Map<string, number>();
-  for (const workspaceId of appWorkspaceIds) {
-    appCountByWorkspace.set(workspaceId, (appCountByWorkspace.get(workspaceId) ?? 0) + 1);
+  const appsByWorkspace = new Map<string, AppRow[]>();
+  for (const app of apps) {
+    const list = appsByWorkspace.get(app.workspace_id) ?? [];
+    list.push(app);
+    appsByWorkspace.set(app.workspace_id, list);
   }
 
   const keywordCountByWorkspace = new Map<string, number>();
@@ -174,15 +216,17 @@ export default async function Page() {
 
   const rows: AdminUserRow[] = authUsers.map((u) => {
     const workspaceIds = ownedWorkspacesByUser.get(u.id) ?? [];
-    const appCount = workspaceIds.reduce((sum, id) => sum + (appCountByWorkspace.get(id) ?? 0), 0);
+    const ownedApps = workspaceIds.flatMap((id) => appsByWorkspace.get(id) ?? []).sort(compareMainApp);
     const keywordCount = workspaceIds.reduce((sum, id) => sum + (keywordCountByWorkspace.get(id) ?? 0), 0);
     const plan = activePlanByUser.get(u.id) ?? {
       slug: freePlan?.slug ?? "free",
       name: freePlan?.name ?? "Free",
       proTrialEndsAt: null,
+      proTrialEnded: false,
     };
 
     const usage = activityByUser.get(u.id);
+    const sent = outreachByUser.get(u.id);
 
     return {
       id: u.id,
@@ -196,11 +240,15 @@ export default async function Page() {
       activeDays: usage?.active_days ?? 0,
       isSuperAdmin: isSuperAdminEmail(u.email),
       workspaceCount: workspaceIds.length,
-      appCount,
+      appCount: ownedApps.length,
       keywordCount,
       planSlug: plan.slug,
       planName: plan.name,
       proTrialEndsAt: plan.proTrialEndsAt,
+      proTrialEnded: plan.proTrialEnded,
+      outreach: { emailedAt: sent?.emailed_at ?? null, followedUpAt: sent?.followed_up_at ?? null, repliedAt: sent?.replied_at ?? null },
+      firstName: u.firstName,
+      mainAppName: ownedApps[0] ? titleBrand(ownedApps[0].name) || null : null,
     };
   });
 
@@ -208,5 +256,5 @@ export default async function Page() {
   const activeMs = (r: AdminUserRow) => (r.lastActiveAt ? new Date(r.lastActiveAt).getTime() : 0);
   rows.sort((a, b) => activeMs(b) - activeMs(a));
 
-  return <AdminUsersPage users={rows} />;
+  return <AdminUsersPage initialUsers={rows} nowMs={requestTime()} />;
 }

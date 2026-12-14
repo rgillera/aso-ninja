@@ -1,5 +1,5 @@
 // The free-audit email for people whose Pro trial ended and who are now on
-// Free. Copied from Admin → Audit Outreach and sent by hand, so it stops at "Best," for
+// Free. Copied from a user's details on Admin → Users and sent by hand, so it stops at "Best," for
 // the sender's own signature. Edit the wording here.
 
 const calendlyUrl = process.env.NEXT_PUBLIC_CALENDLY_URL;

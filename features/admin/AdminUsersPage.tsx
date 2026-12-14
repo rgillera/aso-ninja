@@ -18,11 +18,20 @@ import type { AdminUserRow } from "@/features/admin/types";
 import { downloadCsv } from "@/features/aso/keywords/csvExport";
 import { startImpersonationAction } from "@/features/admin/actions";
 import { AdminUserPane } from "@/features/admin/AdminUserPane";
+import { OUTREACH_STATUSES, outreachStatus, type OutreachStatus } from "@/features/admin/outreach";
 import { formatDuration, planBadgeClass, proTrialTitle } from "@/features/admin/format";
 
 type Props = {
-  users: AdminUserRow[];
+  initialUsers: AdminUserRow[];
+  // When the page was rendered; decides which follow-ups are due.
+  nowMs: number;
 };
+
+// Where the free-audit emails stand, or null for anyone they aren't for
+// (paid, still on trial, never had one).
+function auditStatus(u: AdminUserRow, nowMs: number): OutreachStatus | null {
+  return u.proTrialEnded && !u.isSuperAdmin ? outreachStatus(u.outreach, nowMs) : null;
+}
 
 type SortKey =
   | "email"
@@ -109,7 +118,10 @@ function compareValues(a: AdminUserRow, b: AdminUserRow, key: SortKey): number {
   }
 }
 
-export default function AdminUsersPage({ users }: Props) {
+export default function AdminUsersPage({ initialUsers, nowMs }: Props) {
+  // Local copy so marking an audit email updates the list right away.
+  const [users, setUsers] = useState(initialUsers);
+  const [auditFilter, setAuditFilter] = useState<OutreachStatus | "all">("all");
   const [search, setSearch] = useState("");
   const [pageState, setPage] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>("lastActiveAt");
@@ -161,9 +173,19 @@ export default function AdminUsersPage({ users }: Props) {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
       if (q && !u.email.toLowerCase().includes(q)) return false;
+      if (auditFilter !== "all" && auditStatus(u, nowMs) !== auditFilter) return false;
       return true;
     });
-  }, [users, search]);
+  }, [users, search, auditFilter, nowMs]);
+
+  const auditCounts = useMemo(() => {
+    const counts = new Map<OutreachStatus, number>();
+    for (const u of users) {
+      const status = auditStatus(u, nowMs);
+      if (status) counts.set(status, (counts.get(status) ?? 0) + 1);
+    }
+    return counts;
+  }, [users, nowMs]);
 
   const sorted = useMemo(() => {
     const factor = sortDirection === "asc" ? 1 : -1;
@@ -204,6 +226,18 @@ export default function AdminUsersPage({ users }: Props) {
               className="bg-transparent text-xs text-white light:text-gray-900 placeholder-gray-600 light:placeholder-gray-400 outline-none w-64"
             />
           </div>
+
+          <select
+            value={auditFilter}
+            onChange={(e) => { setAuditFilter(e.target.value as OutreachStatus | "all"); setPage(0); }}
+            aria-label="Filter by free audit email status"
+            className="rounded-lg bg-[#141417] light:bg-white px-3 py-2.5 text-xs text-gray-400 light:text-gray-600 outline-none"
+          >
+            <option value="all">Audit emails: all users</option>
+            {OUTREACH_STATUSES.map((s) => (
+              <option key={s.id} value={s.id}>{`${s.label} (${(auditCounts.get(s.id) ?? 0).toLocaleString()})`}</option>
+            ))}
+          </select>
 
           <button
             onClick={handleExportEmails}
@@ -249,6 +283,8 @@ export default function AdminUsersPage({ users }: Props) {
               </thead>
               <tbody className="divide-y divide-white/[0.07] light:divide-black/[0.08]">
                 {pageUsers.map((u) => {
+                  const status = auditStatus(u, nowMs);
+                  const audit = status && OUTREACH_STATUSES.find((s) => s.id === status);
                   return (
                     <tr
                       key={u.id}
@@ -258,7 +294,15 @@ export default function AdminUsersPage({ users }: Props) {
                       }}
                       className={`cursor-pointer transition-colors ${detailsId === u.id ? "bg-indigo-500/10" : "hover:bg-white/[0.03] light:hover:bg-black/[0.02]"}`}
                     >
-                      <td className="px-5 py-3.5 text-white light:text-gray-900 truncate max-w-xs">{u.email}</td>
+                      <td className="px-5 py-3.5 text-white light:text-gray-900 max-w-xs">
+                        <div className="truncate">{u.email}</div>
+                        {/* "To email" is left to the filter, or it'd be on most rows. */}
+                        {audit && audit.id !== "to_email" && (
+                          <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${audit.badge}`}>
+                            Audit: {audit.label}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-5 py-3.5">
                         <span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${planBadgeClass(u)}`}
@@ -304,7 +348,7 @@ export default function AdminUsersPage({ users }: Props) {
           </div>
 
           {sorted.length === 0 && (
-            <div className="px-5 py-10 text-center text-sm text-gray-600 light:text-gray-400">No users match your search.</div>
+            <div className="px-5 py-10 text-center text-sm text-gray-600 light:text-gray-400">No users match.</div>
           )}
 
           {totalPages > 1 && (
@@ -335,6 +379,8 @@ export default function AdminUsersPage({ users }: Props) {
     {detailsUser && (
       <AdminUserPane
         user={detailsUser}
+        nowMs={nowMs}
+        onProgress={(outreach) => setUsers((all) => all.map((x) => (x.id === detailsUser.id ? { ...x, outreach } : x)))}
         onClose={() => setDetailsId(null)}
         onViewAs={() => handleViewAs(detailsUser)}
         viewAsDisabled={viewingAsId !== null}

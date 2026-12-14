@@ -1,3 +1,5 @@
+import type { OutreachProgress } from "@/features/admin/outreach";
+
 export type AdminUserRow = {
   id: string;
   email: string;
@@ -21,15 +23,14 @@ export type AdminUserRow = {
   planName: string;
   // Signup Pro trial end while it's still running (planSlug stays "free").
   proTrialEndsAt: string | null;
+  // On Free after a Pro trial that has ended: gets the free-audit emails.
+  proTrialEnded: boolean;
+  // For those emails: first word of the signup name, and the brand part of
+  // their main app's name. Null when missing.
+  firstName: string | null;
+  mainAppName: string | null;
+  outreach: OutreachProgress;
 };
-
-// What the details pane (AdminUserPane) shows before it loads anything; the
-// Users and Audit Outreach pages both already have these.
-export type AdminPaneUser = Pick<
-  AdminUserRow,
-  | "id" | "email" | "createdAt" | "lastActiveAt" | "activeSeconds" | "visitCount" | "activeDays"
-  | "subscriptionPageViews" | "isSuperAdmin" | "planSlug" | "planName" | "proTrialEndsAt"
->;
 
 export type AdminCancellationRow = {
   id: string;
