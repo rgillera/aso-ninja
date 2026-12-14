@@ -28,7 +28,7 @@ Would you be up for a free 15-minute audit call? We'll go through your store lis
 - Keywords your competitors rank for that you're missing
 - What I'd change first
 
-It's free and there's no commitment. You'll leave with a clear list of fixes you can make yourself, and you don't need to upgrade to use them.
+It's free and there's no commitment. You'll leave with a clear list of fixes you can make yourself.
 
 ${bookingLine()}
 

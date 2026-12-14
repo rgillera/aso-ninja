@@ -14,6 +14,16 @@ function compareMainApp(a: AppRow, b: AppRow): number {
   return pinned(b) - pinned(a) || new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 }
 
+// First word of the signup name, capitalized: "joe" and "JOE" → "Joe". Mixed
+// case stays as typed ("McKenna"), and so do two capitals, which are usually
+// initials ("AJ").
+function firstNameOf(fullName: unknown): string | null {
+  const first = String(fullName ?? "").trim().split(/\s+/)[0];
+  if (!first) return null;
+  const allCaps = first.length > 2 && first === first.toUpperCase();
+  return (allCaps ? first.toLowerCase() : first).replace(allCaps ? /(^|[-.'’])\p{Ll}/gu : /^\p{Ll}/u, (c) => c.toUpperCase());
+}
+
 async function listUsersById(admin: ReturnType<typeof createAdminClient>) {
   const perPage = 1000;
   const byId = new Map<string, { email: string | null; firstName: string | null }>();
@@ -23,7 +33,7 @@ async function listUsersById(admin: ReturnType<typeof createAdminClient>) {
     for (const u of data.users) {
       byId.set(u.id, {
         email: u.email ?? null,
-        firstName: String(u.user_metadata?.full_name ?? "").trim().split(/\s+/)[0] || null,
+        firstName: firstNameOf(u.user_metadata?.full_name),
       });
     }
     if (data.users.length < perPage) return byId;
