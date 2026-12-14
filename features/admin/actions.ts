@@ -8,6 +8,7 @@ import { createAdminClient } from "@/libs/supabase/admin";
 import { isSuperAdminEmail } from "@/libs/admin/is-super-admin";
 import { refreshKeyword } from "@/libs/jobs/refresh-keyword";
 import { fetchAllRows } from "@/libs/supabase/fetch-all";
+import type { OutreachProgress, OutreachStep } from "@/features/admin/outreach";
 import { isBundleOffer } from "@/libs/stripe/bundles";
 import { BUNDLE_LINK_DURATIONS, createBundleLinkToken, type BundleLinkDuration } from "@/libs/stripe/bundle-link";
 
@@ -428,4 +429,27 @@ export async function createBundleLinkAction(
 
   const { token, expiresAt } = createBundleLinkToken(offer, buyerEmail, duration as BundleLinkDuration);
   return { ok: true, url: `${process.env.NEXT_PUBLIC_SITE_URL}/buy/${token}`, expiresAt: new Date(expiresAt * 1000).toISOString() };
+}
+
+const OUTREACH_COLUMNS: Record<OutreachStep, "emailed_at" | "followed_up_at" | "replied_at"> = {
+  emailed: "emailed_at",
+  followed_up: "followed_up_at",
+  replied: "replied_at",
+};
+
+// Marks (or, with done = false, clears) one step of the free-audit emails sent
+// by hand from Super Admin → Audit Outreach.
+export async function markOutreachAction(
+  userId: string, step: OutreachStep, done: boolean,
+): Promise<{ ok: true; progress: OutreachProgress } | { ok: false; error: string }> {
+  await requireSuperAdmin();
+  if (!Object.hasOwn(OUTREACH_COLUMNS, step)) return { ok: false, error: "Unknown step." };
+  const now = new Date().toISOString();
+  const { data, error } = await createAdminClient()
+    .from("free_audit_outreach")
+    .upsert({ user_id: userId, [OUTREACH_COLUMNS[step]]: done ? now : null, updated_at: now })
+    .select("emailed_at, followed_up_at, replied_at")
+    .single();
+  if (error || !data) return { ok: false, error: error?.message ?? "Couldn't save." };
+  return { ok: true, progress: { emailedAt: data.emailed_at, followedUpAt: data.followed_up_at, repliedAt: data.replied_at } };
 }
