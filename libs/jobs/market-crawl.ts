@@ -157,11 +157,16 @@ export async function crawlCombo(
   const apps = await fetchCombo(combo);
   if (!apps) return { error: "chart fetch failed" };
   if (apps.length === 0) return { rows: 0, contacts: 0 };
+  // Charts can list the same app twice; Postgres rejects an upsert that hits
+  // one row twice ("ON CONFLICT DO UPDATE command cannot affect row a second
+  // time"), so keep the first (best-ranked) entry per store_id.
+  const seen = new Set<string>();
+  const unique = apps.filter((a) => !seen.has(a.storeId) && !!seen.add(a.storeId));
   const { data, error } = await supabase
     .from("market_apps")
-    .upsert(apps.map((a) => toRow(a, combo)), { onConflict: "store,store_id" })
+    .upsert(unique.map((a) => toRow(a, combo)), { onConflict: "store,store_id" })
     .select("id, store_id, contact_fetched_at");
   if (error) return { error: `db: ${error.message}` };
   const fetched = contacts && combo.store === "android" && data?.length ? await fetchNewContacts(supabase, data, combo.country) : 0;
-  return { rows: apps.length, contacts: fetched };
+  return { rows: unique.length, contacts: fetched };
 }
