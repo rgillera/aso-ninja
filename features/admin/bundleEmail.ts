@@ -56,10 +56,14 @@ ${priceLine} One payment. Nothing renews.
 
 12 months of AppASO ${bundle.label} (${yearValue} value): ${HIGHLIGHTS[bundle.plan]}.
 
-Growth strategy with me, free:
+Growth strategy with me ($1,000 value), free:
 - A full review of your app, from store listing to purchase: your ASO and your funnel.
-- A 1:1 strategy call within 7 days. I'll send you a booking link so you pick the date and time.
-- 1 month of support while you put it into practice. You make the changes; I guide you.
+- A written action plan.
+- A 60-minute strategy call within 7 days. I'll send you a booking link so you pick the date and time.
+- An implementation review.
+- A 30-minute progress call.
+- 30-day email support.
+- Bonus: The App Growth Playbook, with 10 chapters, 49 lessons and 101 pages.
 
 What happens next:
 - Today: you pay once.

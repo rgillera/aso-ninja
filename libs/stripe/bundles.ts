@@ -25,7 +25,7 @@ export const BUNDLES: Record<
     plan: "pro",
     label: "Pro",
     name: "AppASO Pro Annual + Growth Strategy",
-    description: "12 months of AppASO Pro, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    description: "12 months of AppASO Pro, plus growth strategy with your specialist: a full app review, a written action plan, a 60-minute strategy call within 7 days, an implementation review, a 30-minute progress call, 30-day email support, and The App Growth Playbook.",
     amountCents: 49000,
   },
   // Replaced on calls by pro_plus_discount (2026-12-03): $1,490 is the
@@ -35,7 +35,7 @@ export const BUNDLES: Record<
     label: "Pro+",
     hidden: true,
     name: "AppASO Pro+ Annual + Growth Strategy",
-    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    description: "12 months of AppASO Pro+, plus growth strategy with your specialist: a full app review, a written action plan, a 60-minute strategy call within 7 days, an implementation review, a 30-minute progress call, 30-day email support, and The App Growth Playbook.",
     amountCents: 149000,
   },
   pro_plus_discount: {
@@ -43,7 +43,7 @@ export const BUNDLES: Record<
     label: "Pro+",
     tag: "Discounted",
     name: "AppASO Pro+ Annual + Growth Strategy",
-    description: "12 months of AppASO Pro+, plus a full review of your app, a 1:1 strategy call within 7 days, and 1 month of support from your growth specialist.",
+    description: "12 months of AppASO Pro+, plus growth strategy with your specialist: a full app review, a written action plan, a 60-minute strategy call within 7 days, an implementation review, a 30-minute progress call, 30-day email support, and The App Growth Playbook.",
     amountCents: 89000,
     listCents: 149000,
   },

@@ -44,8 +44,10 @@ export function renderBundleWelcomeHtml(fullName: string | null, planName: strin
   <p><strong>What happens next</strong></p>
   <ol style="padding-left: 20px;">
     <li>Your specialist will <strong>email you within 1 working day</strong> to get you started.</li>
-    <li>Your 1:1 strategy call, within 7 days of your purchase, at a date and time you pick.</li>
-    <li>Then 1 month of support from your specialist, showing you exactly what to fix and how to grow.</li>
+    <li>You receive a full app review and a written action plan.</li>
+    <li>You have a 60-minute strategy call within 7 days of your purchase, at a date and time you pick.</li>
+    <li>We review your implementation, hold a 30-minute progress call, and provide 30-day email support.</li>
+    <li>Your specialist will also send you your bonus, The App Growth Playbook: 10 chapters, 49 lessons and 101 pages.</li>
   </ol>
   <p>To get a head start, reply to this email with your App Store or Google Play link.</p>
   <p>If you haven't heard from us within 2 working days, email us at <a href="mailto:hello@appaso.io" style="color: #4f46e5;">hello@appaso.io</a>.</p>
@@ -67,8 +69,10 @@ Your growth specialist is now assigned to your account and is reviewing your app
 
 What happens next:
 1. Your specialist will email you within 1 working day to get you started.
-2. Your 1:1 strategy call, within 7 days of your purchase, at a date and time you pick.
-3. Then 1 month of support from your specialist, showing you exactly what to fix and how to grow.
+2. You receive a full app review and a written action plan.
+3. You have a 60-minute strategy call within 7 days of your purchase, at a date and time you pick.
+4. We review your implementation, hold a 30-minute progress call, and provide 30-day email support.
+5. Your specialist will also send you your bonus, The App Growth Playbook: 10 chapters, 49 lessons and 101 pages.
 
 To get a head start, reply to this email with your App Store or Google Play link.
 
