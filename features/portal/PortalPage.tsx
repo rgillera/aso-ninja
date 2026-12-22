@@ -4,7 +4,7 @@ import PortalNav from "./PortalNav";
 import PortalHero from "./PortalHero";
 import PortalHowItWorks from "./PortalHowItWorks";
 import PortalFeature from "./PortalFeature";
-import PortalCertification from "./PortalCertification";
+import PortalPlaybook from "./PortalPlaybook";
 import PortalPricing, { type ProTrialState } from "./PortalPricing";
 import PortalTestimonials from "./PortalTestimonials";
 import PortalGrowthAudit from "./PortalGrowthAudit";
@@ -46,7 +46,7 @@ export default async function PortalPage() {
       <PortalHero isAuthenticated={isAuthenticated} trustedByCount={trustedByCount} />
       <PortalHowItWorks />
       <PortalFeature />
-      <PortalCertification isAuthenticated={isAuthenticated} />
+      <PortalPlaybook isAuthenticated={isAuthenticated} />
       <PortalPricing isAuthenticated={isAuthenticated} proTrial={proTrial} />
       <PortalTestimonials />
       <PortalGrowthAudit />
