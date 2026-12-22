@@ -16,6 +16,7 @@ import {
   LinkIcon,
   EnvelopeIcon,
   ServerStackIcon,
+  BookOpenIcon,
 } from "@heroicons/react/24/outline";
 
 const adminLinks: { label: string; href: string; icon: typeof UsersIcon }[] = [
@@ -24,6 +25,7 @@ const adminLinks: { label: string; href: string; icon: typeof UsersIcon }[] = [
   { label: "Keywords", href: "/admin/keywords", icon: MagnifyingGlassIcon },
   { label: "Cancellations", href: "/admin/cancellations", icon: ChatBubbleLeftRightIcon },
   { label: "Certifications", href: "/admin/certifications", icon: AcademicCapIcon },
+  { label: "Playbook Downloads", href: "/admin/playbook", icon: BookOpenIcon },
   { label: "Quick Audit", href: "/admin/quick-audit", icon: ClipboardDocumentCheckIcon },
   { label: "Bundle Links", href: "/admin/bundles", icon: LinkIcon },
   { label: "Dev Contacts", href: "/admin/contacts", icon: EnvelopeIcon },

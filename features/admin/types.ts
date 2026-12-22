@@ -133,3 +133,9 @@ export type PayingUserEngagement = {
   visitsPrev14: number;
   activeDaysLast14: number;
 };
+
+export type AdminPlaybookDownloadRow = {
+  email: string;
+  createdAt: string;
+  auditEmailSentAt: string | null;
+};
